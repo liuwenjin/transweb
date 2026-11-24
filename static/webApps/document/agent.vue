@@ -2559,23 +2559,28 @@ export default {
       );
     },
     saveContentData(data, id, callback, errCallback) {
-      if (!data.app || !data.content) {
+      if (!data || !data.content) {
         return false;
       }
-      data.documentMeta = data.documentMeta || {};
-      let content = data.content[0] ? data.content[0].content : data.content;
-      let fingerprint = MurmurHash.rule(JSON.stringify(content), 31);
-      data.documentMeta.versionArray = data.documentMeta.versionArray || [];
 
-      if (data.documentMeta.versionArray.indexOf(fingerprint) === -1) {
-        data.documentMeta.versionArray.push(fingerprint);
+      data.documentMeta = data.documentMeta || {};
+      data.app = data.app || {};
+
+      let meta = data.documentMeta;
+      let content = data.content[0] ? data.content[0].content : data.content;
+      content = content || {};
+      let fingerprint = MurmurHash.rule(JSON.stringify(content), 31);
+      meta.versionArray = meta.versionArray || [];
+
+      if (meta.versionArray.indexOf(fingerprint) === -1) {
+        meta.versionArray.push(fingerprint);
       }
 
-      if (!id && !data.documentMeta.localDocFlag) {
-        data.documentMeta.folderName = localStorage.folderName;
-        data.documentMeta.userName = localStorage.userName;
+      if (!id && !meta.localDocFlag) {
+        meta.folderName = localStorage.folderName;
+        meta.userName = localStorage.userName;
       } else {
-        data.documentMeta.rootFlag = 0;
+        meta.rootFlag = 0;
       }
 
       if (
@@ -2586,31 +2591,31 @@ export default {
         delete data.app.contentApp.dsl.data.accountData;
       }
 
-      let sParams = {
-        platformUrl: content.platformUrl || "",
-        apiKey: content.apiKey || "",
-        apiSecret: content.apiSecret || "",
-        apiName: content.apiName || "",
-        model: content.model || "",
-        inputPrice: content.inputPrice,
-        outputPrice: content.outputPrice,
-        prompt: content.prompt || "",
-      };
-
       let t = {
         content: data.content,
         app: data.app,
-        documentMeta: data.documentMeta || {},
+        documentMeta: meta,
         rawContent: data.rawContent || {},
         appName: data.app.name,
       };
       let str = WebTool.objectToString(t) + "_" + new Date().getTime();
 
-      let name = content.title || data.name || t.documentMeta.name;
-      let introduce =
-        content.introduce || data.introduce || t.documentMeta.introduce;
-
       id = id || MurmurHash.rule(str, 32);
+
+      // 与 aigcPlugin._saveContentData 对齐：发布参数统一由 sParams 提供
+      let sParams = {
+        prompt: "",
+        platformUrl: "",
+        apiKey: "",
+        apiSecret: "",
+        apiName: "",
+      };
+
+      let title = data.title || meta.title || content.title || "";
+      let introduce =
+        data.introduce || meta.introduce || content.introduce || "";
+      let icon = data.icon || meta.icon || content.icon || "#";
+      let name = content.name || meta.name || content.title;
 
       let code = content.code;
       if (code) {
@@ -2619,22 +2624,18 @@ export default {
         if (dsl && typeof dsl.data === "function") {
           try {
             dsl.data = dsl.data();
+            sParams.prompt =
+              decodeURIComponent(dsl.data.defaultTemplate) ||
+              webCpu.currentPrompt ||
+              "";
             tQuery = dsl.data.query || {};
-
-            if (tQuery.apiName && (tQuery.model || tQuery.platformUrl)) {
-              sParams = {
-                platformUrl: tQuery.url || "",
-                apiKey: tQuery.apiKey || "",
-                apiSecret: tQuery.apiSecret || "",
-                apiName: tQuery.apiName || "",
-                model: tQuery.model || "",
-                inputPrice: tQuery.inputPrice,
-                outputPrice: tQuery.outputPrice,
-              };
-              if (content.prompt) {
-                sParams.prompt = content.prompt;
-              }
-            }
+            sParams.platformUrl = tQuery.url || "";
+            sParams.apiKey = tQuery.apiKey || "";
+            sParams.model = tQuery.model || "";
+            sParams.apiSecret = tQuery.apiSecret || "";
+            sParams.apiName = tQuery.apiName || "";
+            sParams.inputPrice = tQuery.inputPrice;
+            sParams.outputPrice = tQuery.outputPrice;
           } catch (e) {
             console.log("执行content code中的dsl.data函数时出错：", e);
           }
@@ -2649,13 +2650,12 @@ export default {
             {
               op: "js.data.update",
               path: "title",
-              value: name,
+              value: title || name || "",
             },
             {
               op: "js.data.update",
               path: "icon",
-              value:
-                content.icon || data.icon || t.documentMeta.icon || "未定义",
+              value: icon,
             },
             {
               op: "js.data.update",
@@ -2677,28 +2677,27 @@ export default {
         }
       }
 
+      data.app.publishInfo = data.app.publishInfo || {};
+      data.app.meta = data.app.meta || {};
+
       let params = {
         folderName: localStorage.folderName,
         name: id,
         appName: data.app.name,
       };
-      data.app.publishInfo = data.app.publishInfo || {};
-      data.app.meta = data.app.meta || {};
       let url = this.interface.saveDocumentData.url.bindData(params);
 
       let options = {
         id: id,
-        name: name,
+        name: name || "",
         document: url.replace(webCpu.documentPrefix, ""),
-        from: data.documentMeta.from || "",
+        from: meta.from || "",
         fromAccount:
-          WebTool.urlQuery(location.href, "from") ||
-          data.documentMeta.fromAccount ||
-          "",
-        rootFlag: data.documentMeta.rootFlag || 0,
-        rootAccount: data.documentMeta.rootAccount,
-        root: data.documentMeta.root,
-        rootUser: data.documentMeta.rootUser,
+          WebTool.urlQuery(location.href, "from") || meta.fromAccount || "",
+        rootFlag: meta.rootFlag || 0,
+        rootAccount: meta.rootAccount || "",
+        root: meta.root,
+        rootUser: meta.rootUser,
         appName: data.app.name,
         appLabel: data.app.meta.label || this.$t("anonymous"),
         appAgent: data.app.publishInfo.folderName,
@@ -2706,29 +2705,25 @@ export default {
         folderName: localStorage.folderName,
         creator: localStorage.userName,
         avatar: this.userInfo.image,
-        type: data.type || t.documentMeta.type || content.type || "未定义",
-        category:
-          data.category ||
-          t.documentMeta.category ||
-          content.category ||
-          "未定义",
-        grades:
-          data.grades || t.documentMeta.grades || content.grades || "未定义",
-        tags: data.tags || t.documentMeta.tags || content.tags || "未定义",
-        icon: data.icon || t.documentMeta.icon || content.icon || "未定义",
-        title: data.title || t.documentMeta.title || content.title || "未定义",
+        type: data.type || meta.type || content.type || "",
+        documentType: meta.documentType || content.documentType || "",
+        category: data.category || meta.category || content.category || "",
+        grades: data.grades || meta.grades || content.grades || "",
+        icon: icon,
+        tags: data.tags || meta.tags || content.tags || "",
         description:
-          data.description ||
-          t.documentMeta.description ||
-          content.description ||
-          "未定义",
+          data.description || meta.description || content.description || "",
         introduce: introduce,
-        rawContent: t.rawContent,
+        title: title,
+        prompt: data.prompt || sParams.prompt,
+        platformUrl: sParams.platformUrl,
+        apiName: meta.apiName || sParams.apiName,
+        model: meta.model || sParams.model,
+        apiKey: sParams.apiKey,
+        apiSecret: sParams.apiSecret,
+        inputPrice: sParams.inputPrice,
+        outputPrice: sParams.outputPrice,
       };
-
-      if (sParams) {
-        Object.assign(options, sParams);
-      }
 
       this.adapter.publishPptItem(options, (tData) => {
         console.log("tData of publishPptItem: ", tData);
