@@ -858,39 +858,39 @@ export default {
 }
 
 /* 弹窗圆角与阴影全局改写 */
-:deep(.premium-dialog) {
+.premium-dialog {
   border-radius: 16px !important;
   overflow: hidden;
   box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.18) !important;
 }
 
-:deep(.premium-dialog .el-dialog__header) {
+.premium-dialog .el-dialog__header {
   margin-right: 0;
   padding: 20px 24px 12px;
   border-bottom: 1px solid #f6f9f7;
 }
 
-:deep(.premium-dialog .el-dialog__title) {
+.premium-dialog .el-dialog__title {
   font-weight: 700;
   font-size: 1.125rem;
   color: #0f172a;
 }
 
-:deep(.premium-dialog .el-dialog__body) {
+.premium-dialog .el-dialog__body {
   padding: 20px 24px;
 }
 
-:deep(.premium-dialog .el-dialog__footer) {
+.premium-dialog .el-dialog__footer {
   padding: 12px 24px 20px;
   border-top: 1px solid #f6f9f7;
 }
 
-:deep(.premium-dialog .el-button) {
+.premium-dialog .el-button {
   border-radius: 999px !important;
 }
 
-:deep(.premium-dialog .el-select__wrapper),
-:deep(.premium-dialog .el-input__wrapper) {
+.premium-dialog .el-select__wrapper,
+.premium-dialog .el-input__wrapper {
   border-radius: 10px !important;
 }
 </style>

@@ -386,8 +386,8 @@
               v-model="currentIdInput"
               size="small"
               class="entryNextAgentField"
-              :aria-label="flag ? 'Agent ID' : 'Skill ID'"
-              :placeholder="flag ? '输入 Agent ID' : '输入 Skill ID'"
+              :aria-label="'Skill ID'"
+              :placeholder="'输入 Skill ID'"
             ></el-input>
             <button
               type="button"
@@ -645,6 +645,37 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- 生成海报前确认积分消耗：确认后才填入描述并自动开始生成 -->
+    <el-dialog
+      v-model="posterConfirm.visible"
+      class="custom-dragging-style poster-confirm-dialog app-editor-dialog"
+      title="生成海报"
+      width="520"
+      align-center
+      :close-on-click-modal="false"
+    >
+      <div class="poster-confirm">
+        <p class="poster-confirm-lead">{{ posterConfirm.lead }}</p>
+        <div class="poster-confirm-cost" role="status">
+          <span class="poster-confirm-cost-label">预计消耗积分</span>
+          <strong class="poster-confirm-cost-value">300 ~ 600</strong>
+        </div>
+        <p class="poster-confirm-tip">
+          实际消耗以生成结果为准。确认后将自动填入{{
+            posterConfirm.fieldsLabel
+          }}，并立即开始生成海报。
+        </p>
+      </div>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button @click="posterConfirm.visible = false">取消</el-button>
+          <el-button type="primary" @click="confirmPosterGenerate"
+            >确认并生成</el-button
+          >
+        </div>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -682,6 +713,11 @@ export default {
             description: "",
           },
         ],
+      },
+      posterConfirm: {
+        visible: false,
+        lead: "",
+        fieldsLabel: "",
       },
       configDialog: {
         visible: false,
@@ -811,6 +847,10 @@ export default {
     });
     // 支持极简工作流
     this.setupWorkflow();
+  },
+  beforeUnmount() {
+    // 组件销毁时清理未关闭的加载遮罩，避免遮罩残留。
+    this.hideDialogLoading();
   },
   computed: {
     // 当前应用配置名：优先取容器下发的 currentApp，其次取全局 publishInfo
@@ -1129,57 +1169,358 @@ export default {
         this.isDownloading = false;
       });
     },
-    aigcPosterDialog() {
-      let params = WebTool.urlQuery(location.href);
+    showDialogLoading(text) {
+      text = text || "正在打开，请稍候…";
+      // 复用同一个 loading 实例只更新文案，避免连续打开时旧遮罩尚未关闭导致新遮罩不显示。
+      if (this._dialogLoading) {
+        if (typeof this._dialogLoading.setText === "function") {
+          this._dialogLoading.setText(text);
+          this.resetDialogLoadingTimer();
+          return this._dialogLoading;
+        }
+        this.hideDialogLoading();
+      }
+      if (typeof this.$loading !== "function") {
+        return null;
+      }
+      this._dialogLoading = this.$loading({
+        lock: true,
+        text: text,
+        background: "rgba(255, 255, 255, 0.7)",
+      });
+      this.resetDialogLoadingTimer();
+      return this._dialogLoading;
+    },
+    resetDialogLoadingTimer() {
+      if (this._dialogLoadingTimer) {
+        clearTimeout(this._dialogLoadingTimer);
+      }
+      // 网络异常或接口未回调时兜底解除遮罩，避免页面被锁死。
+      this._dialogLoadingTimer = setTimeout(() => {
+        this.hideDialogLoading();
+        this.$message({
+          type: "warning",
+          message: "对话框加载超时，请稍后重试。",
+        });
+      }, 15000);
+    },
+    hideDialogLoading() {
+      if (this._dialogLoadingTimer) {
+        clearTimeout(this._dialogLoadingTimer);
+        this._dialogLoadingTimer = null;
+      }
+      if (!this._dialogLoading) {
+        return;
+      }
+      try {
+        this._dialogLoading.close();
+      } catch (e) { }
+      this._dialogLoading = null;
+    },
+    // 打开基于模板的编辑类对话框：先显示加载提示，模板与对话框就绪后再关闭。
+    openAgentDialog(appId, content, params, loadingText) {
+      params = params || {};
+      const notifyError = (e) => {
+        if (typeof params.onError !== "function") return;
+        try {
+          params.onError(e);
+        } catch (err) {
+          console.error("openAgentDialog onError error: ", err);
+        }
+      };
+      this.showDialogLoading(loadingText);
+
+      const openDialog = (dd) => {
+        try {
+          if (!dd || !dd.code) {
+            throw new Error("编辑器模板内容为空");
+          }
+          let app = {
+            className: "ElementVueItem",
+            task: {
+              template: dd.code,
+              style: {},
+              data: {
+                content: {
+                  isSolo: true,
+                  inputText: params.inputText,
+                },
+                accountData: content || {},
+              },
+            },
+          };
+          // 应用真正渲染完成后回调，供需要在挂载后继续动作的流程使用。
+          const notifyReady = () => {
+            if (typeof params.onReady !== "function") return;
+            try {
+              params.onReady(app.task.vueItem, app);
+            } catch (e) {
+              console.error("openAgentDialog onReady error: ", e);
+            }
+          };
+          let elem = params.elem || document.body;
+
+          if (params.type !== "dialog") {
+            if (typeof params.onReady === "function") {
+              webCpu.updateView(elem, app, notifyReady);
+            } else {
+              webCpu.updateView(elem, app);
+            }
+            this.hideDialogLoading();
+            return;
+          }
+
+          const dialogOptions = {
+            title: params.title || dd.title || "编辑中",
+            titleStyle: {
+              background: "var(--el-color-primary-light-9)",
+              color: "var(--el-color-primary)",
+            },
+            closeType: "back",
+            dialogName: "agentEditorDialog",
+            menu: params.noMenu
+              ? []
+              : [
+                  {
+                    label: "确认",
+                    action: () => {
+                      let accountData = app.card.task.vueItem.accountData;
+                      if (typeof params.callback === "function") {
+                        params.callback(accountData);
+                      }
+                    },
+                  },
+                ],
+          };
+          if (typeof params.onReady === "function") {
+            // renderCardDialog 会在内容渲染完成后调用这个回调。
+            dialogOptions.callback = notifyReady;
+          }
+          webCpu.CardItem.renderCardDialog(
+            elem,
+            app,
+            dialogOptions,
+            params.style || {
+              width: "100%",
+              height: "100%",
+            }
+          );
+          // renderCardDialog 已同步创建遮罩，此时关闭加载提示不会出现白屏空档。
+          this.hideDialogLoading();
+        } catch (e) {
+          console.error("openAgentDialog error: ", e);
+          notifyError(e);
+          this.hideDialogLoading();
+          this.$message({
+            type: "warning",
+            message: "编辑器加载失败，请稍后重试。",
+          });
+        }
+      };
+
+      try {
+        aigcInterface.getAgentCode(appId, openDialog, () => {
+          notifyError(new Error("编辑器加载失败"));
+          this.hideDialogLoading();
+          this.$message({
+            type: "warning",
+            message: "编辑器加载失败，请稍后重试。",
+          });
+        });
+      } catch (e) {
+        notifyError(e);
+        this.hideDialogLoading();
+        this.$message({
+          type: "warning",
+          message: "编辑器加载失败，请稍后重试。",
+        });
+      }
+    },
+    getPosterSource() {
+      const params = WebTool.urlQuery(location.href);
       params.solo = true;
       let url = WebTool.attachParams(
         location.origin + location.pathname,
         params
       );
-      localStorage.agentInput = `请为下面这件作品设计一张 5:3 横版展示海报(海报中不要显示比例)。
-作品标题:	${this.content.title}
-作品描述:	${this.content.introduce}
-作者:	${localStorage.userName || "匿名"}
-作品链接(二维码显示):	${url}`;
-      aigcInterface.renderAgentApp(webCpu.appConfig.aigcPosterApp, "", {
-        title: this.$t("aigcPoster"),
-        type: "dialog",
-        noMenu: true,
-      });
+
+      const vueItem = webCpu.currentVueItem || {};
+      const versionList = vueItem.versionList || [];
+      const dataItem = versionList[vueItem.currentVersionIndex || 0] || {};
+      // 优先使用当前版本记录；查看他人作品时 versionList 为空，回退到页面参数。
+      const dataId = dataItem._id || params.dataId;
+      const documentId = dataItem.documentId || params.id;
+
+      // 生成结果页展示的是单条 AI 生成结果，应用页展示的是可反复使用的 AI 应用。
+      // 两者在海报里的语义不同，提示词需要显式区分，避免把结果作品描述成应用。
+      const resultData = vueItem.accountData || {};
+      const isGeneratedResult = !!(resultData.title || resultData.name);
+      const config = isGeneratedResult ? resultData : this.content || {};
+
+      if (isGeneratedResult && documentId && dataId) {
+        url = WebTool.attachParams(location.origin + location.pathname, {
+          id: documentId,
+          dataId: dataId,
+          dataView: true,
+          solo: true,
+        });
+      }
+
+      return {
+        isGeneratedResult,
+        title: String(config.title || config.name || "").trim(),
+        description: String(
+          config.introduce || config.description || ""
+        ).trim(),
+        url,
+        author: localStorage.userName || "匿名",
+        contentLabel: isGeneratedResult ? "AI 生成的结果作品" : "AI 应用",
+        contentHint: isGeneratedResult
+          ? "某次生成的结果成品，不是应用本身"
+          : "可反复使用的生成工具",
+        subject: isGeneratedResult
+          ? "这件 AI 生成的结果作品"
+          : "这个 AI 应用",
+        titleLabel: isGeneratedResult ? "作品标题" : "应用名称",
+        descLabel: isGeneratedResult ? "作品描述" : "应用简介",
+        linkLabel: isGeneratedResult ? "作品链接" : "应用链接",
+      };
+    },
+    buildPosterPrompt(source) {
+      const info = source || this.getPosterSource();
+      // 提示词只描述内容本身，不自动附带热度、阅览量等统计数据。
+      // “工具”（AI 应用）与“作品”（AI 生成的结果）使用各自的口径。
+      return [
+        info.isGeneratedResult
+          ? `请为下面${info.subject}设计一张 3:4 分享海报（海报中不要显示比例）。`
+          : `请为下面${info.subject}设计一张 3:4 展示海报（海报中不要显示比例）。`,
+        info.isGeneratedResult
+          ? "这张海报用于分享一次生成的结果成品（不是应用本身）：请以作品标题为第一眼焦点，从作品描述中提炼最值得看的内容。"
+          : "这张海报用于介绍一个可反复使用的 AI 工具：请以应用名称为第一眼焦点，用应用简介说清它能帮人做什么。",
+        `内容类型:\t${info.contentLabel}（${info.contentHint}）`,
+        `${info.titleLabel}:\t${info.title}`,
+        `${info.descLabel}:\t${info.description}`,
+        `作者:\t${info.author}`,
+        `${info.linkLabel}(二维码显示):\t${info.url}`,
+      ];
+    },
+    aigcPosterDialog() {
+      if (this.posterConfirm.visible) return;
+      const source = this.getPosterSource();
+      this.posterConfirm = {
+        visible: true,
+        lead: `将根据当前 ${source.contentLabel}${
+          source.title ? `《${source.title}》` : ""
+        }生成一张 3:4 展示海报。`,
+        fieldsLabel: `${source.titleLabel}、${source.descLabel}、${source.linkLabel}`,
+      };
+    },
+    clearPosterAgentInput() {
+      try {
+        sessionStorage.removeItem("agentInput");
+      } catch (e) {}
+    },
+    confirmPosterGenerate() {
+      if (!this.posterConfirm.visible) return;
+      const source = this.getPosterSource();
+      const lines = this.buildPosterPrompt(source);
+      try {
+        // 确认后才写入描述；海报器挂载时会读取它并自动填入输入框。
+        sessionStorage.agentInput = lines.join("\n");
+      } catch (e) {
+        console.warn("写入海报描述失败: ", e);
+      }
+      this.posterConfirm.visible = false;
+
+      this.openAgentDialog(
+        webCpu.appConfig.aigcPosterApp,
+        "",
+        {
+          title: this.$t("aigcPoster"),
+          type: "dialog",
+          noMenu: true,
+          onReady: (vueItem) => this.autoStartPosterGeneration(vueItem),
+          onError: () => this.clearPosterAgentInput(),
+        },
+        "正在准备海报生成器，请稍候…"
+      );
+    },
+    autoStartPosterGeneration(vueItem) {
+      if (!vueItem) return;
+      // 海报器挂载后会读取 sessionStorage.agentInput 填入描述；
+      // 等描述确实写进输入框后，再触发与手动点击“立即生成”相同的链路。
+      const tryGenerate = (attempt) => {
+        // 页面 URL 自带 auto 参数时，海报器挂载后会自行开始生成，避免重复扣费。
+        if (vueItem.loading || vueItem.isStreaming || vueItem.step === 1) {
+          this.clearPosterAgentInput();
+          return;
+        }
+        if (!vueItem.content || !vueItem.content.inputText) {
+          if (attempt < 40) {
+            setTimeout(() => tryGenerate(attempt + 1), 50);
+          } else {
+            this.clearPosterAgentInput();
+            this.$message({
+              type: "warning",
+              message: "海报描述未能自动填入，请检查后重试。",
+            });
+          }
+          return;
+        }
+        // 描述已填入海报器：清空这份一次性输入，避免后续操作复用旧描述。
+        this.clearPosterAgentInput();
+        if (typeof vueItem.handleGenerate === "function") {
+          vueItem.handleGenerate();
+        }
+      };
+      tryGenerate(0);
     },
     openPromptEditor(mdString, card) {
       let id =
         this.documentMeta.documentId || WebTool.urlQuery(location.href, "id");
+      this.showDialogLoading("正在读取提示词，请稍候…");
       aigcInterface.getAgentPrompt(id).then((prompt) => {
         prompt = !prompt || prompt === "-" ? "# role \n 待定" : prompt;
         this._openPromptEditor(prompt, card);
+      }).catch((e) => {
+        console.error("读取提示词失败: ", e);
+        this.hideDialogLoading();
+        this.$message({
+          type: "warning",
+          message: "提示词读取失败，请稍后重试。",
+        });
       });
     },
     _openPromptEditor(mdString, card) {
       let json = WebTool.markdownToObject(mdString);
-      aigcInterface.renderAgentApp(webCpu.appConfig.promptEditor, json, {
-        title: this.$t("editPrompt"),
-        type: "dialog",
-        callback: (tData) => {
-          webCpu.currentPrompt = WebTool.objectToMarkdown(tData);
-          webCpu.CardItem.dismissMask(document.body);
-          this.setDocumentAttribute(
-            {
-              key: "prompt",
-              value: webCpu.currentPrompt,
-            },
-            (tData) => {
-              if (tData.ret === 0) {
-                this.$message({
-                  type: "success",
-                  message: "提示词修改成功。",
-                });
-                location.reload();
+      this.openAgentDialog(
+        webCpu.appConfig.promptEditor,
+        json,
+        {
+          title: this.$t("editPrompt"),
+          type: "dialog",
+          callback: (tData) => {
+            webCpu.currentPrompt = WebTool.objectToMarkdown(tData);
+            webCpu.CardItem.dismissMask(document.body);
+            this.setDocumentAttribute(
+              {
+                key: "prompt",
+                value: webCpu.currentPrompt,
+              },
+              (tData) => {
+                if (tData.ret === 0) {
+                  this.$message({
+                    type: "success",
+                    message: "提示词修改成功。",
+                  });
+                  location.reload();
+                }
               }
-            }
-          );
+            );
+          },
         },
-      });
+        "正在打开提示词编辑器，请稍候…"
+      );
     },
     init() {
       // 初始化方法，未来可扩展
@@ -1215,6 +1556,15 @@ export default {
       webCpu.updateView(elem, app, (c, d, t) => {
         console.log("webCpu.currentCard: ", webCpu.currentCard);
         webCpu.currentVueItem = app.task.vueItem;
+        // 生成的应用已经挂载到页面，隐藏入口页的首屏加载动画。
+        if (
+          window.__twBootLoader &&
+          typeof window.__twBootLoader.dismiss === "function"
+        ) {
+          this.$nextTick(() => {
+            window.__twBootLoader.dismiss();
+          });
+        }
       });
       this.currentItem = app;
     },
@@ -1630,54 +1980,105 @@ export default {
       this.configDialog.visible = true;
     },
     confirmSelected() {
-      let code = this.content.code;
-      if (
-        this.configDialog.value.apiName &&
-        this.configDialog.value.apiName !== "custom"
-      ) {
-        delete this.configDialog.value.apiKey;
-        delete this.configDialog.value.url;
-        delete this.configDialog.value.apiSecret;
-        delete this.configDialog.value.appId;
-        this.configDialog.value.model =
-          this.configDialog.value.model ||
-          this.configDialog.formData.modelMap[
-            this.configDialog.value.apiName
-          ][0].value;
+      let formData = this.configDialog.formData || {};
+      let priceMap = formData.priceMap || {};
+      let modelMap = formData.modelMap || {};
+      let value = this.configDialog.value || {};
+      let isCustom = value.apiName === "custom";
+
+      // 旧 query 里可能带着弹窗不展示的参数（如自定义算力的 appId），
+      // 先取出来，避免重写 query 时被覆盖丢失。
+      let oldQuery = {};
+      try {
+        let dsl = webCpu.getDslObj(this.content.code);
+        if (dsl && typeof dsl.data === "function") {
+          oldQuery = dsl.data().query || {};
+        }
+      } catch (e) {}
+
+      if (value.apiName && !isCustom) {
+        delete value.apiKey;
+        delete value.url;
+        delete value.apiSecret;
+        delete value.appId;
+        value.model =
+          value.model ||
+          ((modelMap[value.apiName] || [])[0] || {}).value ||
+          this.defaultModel;
       }
 
-      if (this.configDialog.value.model) {
-        this.configDialog.value.apiName =
-          this.configDialog.formData.priceMap[this.configDialog.value.model]
-            .apiName || this.configDialog.value.apiName;
+      if (isCustom) {
+        if (!value.appId && oldQuery.appId) {
+          value.appId = oldQuery.appId;
+        }
+      } else if (value.model && priceMap[value.model]) {
+        // 非自定义算力按模型反查真正的网关供应商，
+        // 不要把「国外 / 国内」这种分组名写进文档。
+        value.apiName = priceMap[value.model].apiName || value.apiName;
       }
 
-      this.configDialog.value.documentId = WebTool.urlQuery(
-        location.href,
-        "id"
-      );
-      let opList = {
-        ops: [
-          {
-            op: "js.data.update",
-            path: "query",
-            raw: true,
-            value: `${JSON.stringify(this.configDialog.value)}`,
-          },
-        ],
+      let documentId =
+        WebTool.urlQuery(location.href, "id") ||
+        this.documentMeta.documentId ||
+        "";
+      value.documentId = documentId;
+
+      // 内容保存时，文档的 apiName / model 取的是 documentMeta 里的值，
+      // 这里先同步成新值，避免保存链路用旧值把刚改好的算力参数覆盖回去。
+      this.documentMeta.apiName = value.apiName || "";
+      this.documentMeta.model = value.model || "";
+      this.content.apiName = value.apiName || "";
+      this.content.model = value.model || "";
+
+      // 算力参数以文档记录（pptItem）为准，直接通过 setDocumentAttribute 写入，
+      // 不走内容保存链路，避免保存失败时参数被旧值覆盖。
+      let attrs = [];
+      if (value.apiName) {
+        attrs.push({ key: "apiName", value: value.apiName });
+      }
+      if (value.model) {
+        attrs.push({ key: "model", value: value.model });
+      }
+      if (isCustom) {
+        attrs = attrs.concat([
+          { key: "platformUrl", value: value.url || "" },
+          { key: "apiKey", value: value.apiKey || "" },
+          { key: "apiSecret", value: value.apiSecret || "" },
+          { key: "inputPrice", value: Number(value.inputPrice) || 1000 },
+          { key: "outputPrice", value: Number(value.outputPrice) || 1000 },
+        ]);
+      }
+
+      let finish = () => {
+        // 参数已经写进文档，内容保存失败也不影响算力配置生效。
+        try {
+          this.saveContent();
+        } catch (e) {
+          console.error("保存应用内容失败：", e);
+        }
+        this.configDialog.visible = false;
+        this.$message({
+          type: "success",
+          message: "AI 模型接入成功",
+        });
       };
 
-      this.configDialog.editMode = false;
-      const result = VueSfcEditorPlugin.applyWithResult(code, opList);
-      this.content.code = result.code;
-      this.currentCode = result.code;
-      this.updateAppItem();
-      this.saveContent();
-      this.$message({
-        type: "success",
-        message: "AI 模型接入成功",
-      });
-      this.configDialog.visible = false;
+      if (!documentId) {
+        // 文档还没生成时只能靠内容保存回写参数。
+        finish();
+        return;
+      }
+
+      let saveAttr = (index) => {
+        if (index >= attrs.length) {
+          finish();
+          return;
+        }
+        this.setDocumentAttribute(attrs[index], () => {
+          saveAttr(index + 1);
+        });
+      };
+      saveAttr(0);
     },
     handleChangeConfig(item) {
       if (item.prop === "apiName") {
@@ -1907,7 +2308,7 @@ export default {
       ) {
         let dataUrl = webCpu.currentVueItem.currentAppItem.task.template;
         let code = WebTool.parseDataUrl(dataUrl);
-        aigcInterface.renderAgentApp(
+        this.openAgentDialog(
           webCpu.appConfig.vueCodeEditor,
           {
             code: code,
@@ -1947,7 +2348,8 @@ export default {
               webCpu.CardItem.dismissMask(document.body);
               this.saveContent();
             },
-          }
+          },
+          "正在打开代码编辑器，请稍候…"
         );
       } else {
         this.$message({
@@ -3085,6 +3487,50 @@ export default {
   color: #0b0c0c !important;
   font-size: 1rem;
   box-shadow: none;
+}
+
+/* 生成海报 · 积分消耗确认 */
+.poster-confirm-dialog .el-dialog__body {
+  padding-top: 20px !important;
+}
+
+.poster-confirm-lead {
+  margin: 0 0 16px;
+  color: #0b0c0c;
+  font-size: 1rem;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.poster-confirm-cost {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  border-left: 4px solid #c33a1e;
+  background: #fcfaf3;
+}
+
+.poster-confirm-cost-label {
+  color: #505a5f;
+  font-size: 0.875rem;
+}
+
+.poster-confirm-cost-value {
+  color: #c33a1e;
+  font-size: 2rem;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+}
+
+.poster-confirm-tip {
+  margin: 0;
+  color: #505a5f;
+  font-size: 0.875rem;
+  line-height: 1.65;
 }
 
 @media (max-width: 640px) {

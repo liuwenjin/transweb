@@ -4,7 +4,7 @@ node_modules
 .DS_Store
 
 # ---- 以点开头的隐藏文件夹（及其中的所有文件）一律不纳入版本库 ----
-# 例：.dsh/、.vscode/、static/.chrome-*/
+# 例：.dsh/、.vscode/、static/.test/（浏览器自动化 profile 等本地隐藏目录）
 # 说明：末尾的 / 表示只匹配目录，因此本文件 .gitignore 与 .env.example 等点文件不受影响
 .*/
 temp_uploads/

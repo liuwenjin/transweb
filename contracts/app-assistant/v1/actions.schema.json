@@ -1,0 +1,411 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://transweb.cn/contracts/app-assistant/v1/actions.schema.json",
+  "title": "TransWeb 应用助手 v1 AI 动作请求",
+  "description": "POST /appAssistant/v1/actions 的请求体。所有动作共用 action + params，可附带 reason 供审计；响应包装、确认和幂等规则见 docs/app-assistant/ai-action-contract.md。",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.search" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.search.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.get" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.get.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.getVersion" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.getVersion.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.listVersions" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.listVersions.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.createDraft" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.createDraft.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.revise" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.revise.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.publish" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.publish.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.unpublish" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.unpublish.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.run" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.run.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.list" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.list.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.get" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.get.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.listRevisions" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.listRevisions.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.revise" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.revise.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.fork" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.fork.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.restore" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.restore.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "runs.get" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/runs.get.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "operations.get" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/operations.get.params" }
+      }
+    }
+  ],
+  "definitions": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "nullableId": {
+      "anyOf": [
+        { "$ref": "#/definitions/id" },
+        { "type": "null" }
+      ]
+    },
+    "cursor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1000
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50,
+      "default": 20
+    },
+    "scope": {
+      "enum": ["mine", "public", "all"]
+    },
+    "visibility": {
+      "enum": ["private", "unlisted", "public"]
+    },
+    "outputKind": {
+      "enum": [
+        "text",
+        "html",
+        "web_page",
+        "image",
+        "slides",
+        "audio",
+        "video",
+        "file",
+        "json",
+        "mixed"
+      ]
+    },
+    "tag": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "changeRequest": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 20000
+    },
+    "tools.search.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": { "type": "string", "maxLength": 500 },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 30,
+          "items": { "$ref": "#/definitions/tag" }
+        },
+        "scope": { "$ref": "#/definitions/scope", "default": "all" },
+        "callableOnly": { "type": "boolean", "default": true },
+        "includeArchived": { "type": "boolean", "default": false },
+        "cursor": { "$ref": "#/definitions/cursor" },
+        "limit": { "$ref": "#/definitions/limit" }
+      }
+    },
+    "tools.get.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolId"],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" }
+      }
+    },
+    "tools.getVersion.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["versionId"],
+      "properties": {
+        "versionId": { "$ref": "#/definitions/id" },
+        "includeImplementation": { "type": "boolean", "default": false }
+      }
+    },
+    "tools.listVersions.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolId"],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" },
+        "cursor": { "$ref": "#/definitions/cursor" },
+        "limit": { "$ref": "#/definitions/limit" }
+      }
+    },
+    "tools.createDraft.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request"],
+      "properties": {
+        "request": { "$ref": "#/definitions/changeRequest" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 30,
+          "items": { "$ref": "#/definitions/tag" }
+        }
+      }
+    },
+    "tools.revise.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolId", "baseVersionId", "expectedDraftVersionId", "request"],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" },
+        "baseVersionId": { "$ref": "#/definitions/id" },
+        "expectedDraftVersionId": { "$ref": "#/definitions/nullableId" },
+        "request": { "$ref": "#/definitions/changeRequest" }
+      }
+    },
+    "tools.publish.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolId", "versionId", "expectedPublishedVersionId"],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" },
+        "versionId": { "$ref": "#/definitions/id" },
+        "expectedPublishedVersionId": { "$ref": "#/definitions/nullableId" },
+        "visibility": { "$ref": "#/definitions/visibility" }
+      }
+    },
+    "tools.unpublish.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolId", "expectedPublishedVersionId"],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" },
+        "expectedPublishedVersionId": { "$ref": "#/definitions/nullableId" }
+      }
+    },
+    "tools.run.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolId", "input"],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" },
+        "versionId": { "$ref": "#/definitions/id" },
+        "input": { "type": "object" }
+      }
+    },
+    "works.list.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "query": { "type": "string", "maxLength": 500 },
+        "toolId": { "$ref": "#/definitions/id" },
+        "outputKind": { "$ref": "#/definitions/outputKind" },
+        "scope": { "$ref": "#/definitions/scope", "default": "mine" },
+        "includeArchived": { "type": "boolean", "default": false },
+        "cursor": { "$ref": "#/definitions/cursor" },
+        "limit": { "$ref": "#/definitions/limit" }
+      }
+    },
+    "works.get.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workId"],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" },
+        "revisionId": { "$ref": "#/definitions/id" }
+      }
+    },
+    "works.listRevisions.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workId"],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" },
+        "cursor": { "$ref": "#/definitions/cursor" },
+        "limit": { "$ref": "#/definitions/limit" }
+      }
+    },
+    "works.revise.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workId", "baseRevisionId", "request"],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" },
+        "baseRevisionId": { "$ref": "#/definitions/id" },
+        "request": { "$ref": "#/definitions/changeRequest" }
+      }
+    },
+    "works.fork.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workId"],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" },
+        "revisionId": { "$ref": "#/definitions/id" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "works.restore.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workId", "sourceRevisionId", "expectedCurrentRevisionId"],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" },
+        "sourceRevisionId": { "$ref": "#/definitions/id" },
+        "expectedCurrentRevisionId": { "$ref": "#/definitions/id" }
+      }
+    },
+    "runs.get.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["runId"],
+      "properties": {
+        "runId": { "$ref": "#/definitions/id" }
+      }
+    },
+    "operations.get.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["operationId"],
+      "properties": {
+        "operationId": { "$ref": "#/definitions/id" }
+      }
+    }
+  }
+}

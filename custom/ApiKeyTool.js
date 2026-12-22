@@ -51,6 +51,11 @@ const SCOPES = [
   "ai:chat",
   "points:read",
   "points:transfer",
+  "tools:read",
+  "tools:write",
+  "tools:run",
+  "works:read",
+  "works:write",
 ];
 
 // 只允许白名单内的 scope；admin:* 永远不允许

@@ -249,24 +249,24 @@ export default {
 }
 
 /* ===== Element Plus 穿透：输入 / 按钮贴合墨色主调 ===== */
-.tw-bg-app :deep(.el-input__wrapper),
-.tw-bg-app :deep(.el-textarea__inner) {
+.tw-bg-app .el-input__wrapper,
+.tw-bg-app .el-textarea__inner {
   border-radius: 4px;
   box-shadow: 0 0 0 1px #e7e7eb;
   transition: box-shadow 0.3s ease;
 }
 
-.tw-bg-app :deep(.el-input__wrapper:hover),
-.tw-bg-app :deep(.el-textarea__inner:hover) {
+.tw-bg-app .el-input__wrapper:hover,
+.tw-bg-app .el-textarea__inner:hover {
   box-shadow: 0 0 0 1px #c9c9cf;
 }
 
-.tw-bg-app :deep(.el-input__wrapper.is-focus),
-.tw-bg-app :deep(.el-textarea__inner:focus) {
+.tw-bg-app .el-input__wrapper.is-focus,
+.tw-bg-app .el-textarea__inner:focus {
   box-shadow: 0 0 0 1px #1a1a1e;
 }
 
-.tw-bg-app :deep(.el-button--primary) {
+.tw-bg-app .el-button--primary {
   background: #1a1a1e;
   border-color: #1a1a1e;
   border-radius: 3px;
@@ -274,12 +274,12 @@ export default {
   transition: box-shadow 0.3s ease, transform 0.2s ease;
 }
 
-.tw-bg-app :deep(.el-button--primary:hover) {
+.tw-bg-app .el-button--primary:hover {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
   transform: translateY(-1px);
 }
 
-.tw-bg-app :deep(.el-button--primary:active) {
+.tw-bg-app .el-button--primary:active {
   transform: translateY(0);
 }
 </style>

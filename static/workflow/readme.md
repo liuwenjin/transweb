@@ -155,4 +155,4 @@ node build.js marketing-workflow
 
 - **项目地址**：[https://github.com/liuwenjin/trans-workflow](https://github.com/liuwenjin/trans-workflow)
 - **问题反馈**：[Issues 页面](https://github.com/liuwenjin/trans-workflow/issues)
-- **站长邮箱**：[neilking@163.com](mailto:neilking@163.com)
+- **站长邮箱**：[custom@transweb.cn](mailto:custom@transweb.cn)

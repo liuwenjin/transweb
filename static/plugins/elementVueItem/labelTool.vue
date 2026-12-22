@@ -1913,30 +1913,30 @@ export default {
 }
 
 
-.docContentItem[switchFlag='1'] :deep(.spanInfoArea)[sameFlag='0'] {
+.docContentItem[switchFlag='1'] .spanInfoArea[sameFlag='0'] {
   display: none !important;
 }
 
-.docContentItem[switchFlag='2'] :deep(.spanInfoArea)[sameFlag='1'] {
+.docContentItem[switchFlag='2'] .spanInfoArea[sameFlag='1'] {
   display: none !important;
 }
 
-:deep(.spanInfoArea)[sameFlag='0'] .setBaseOp {
+.spanInfoArea[sameFlag='0'] .setBaseOp {
   display: inline-block !important;
 }
 
-:deep(.opSpanInfoArea)[mode='check'] {
+.opSpanInfoArea[mode='check'] {
   width: 70px;
 }
 
-:deep(.opSpanInfoArea) span {
+.opSpanInfoArea span {
   display: inline-block;
   box-sizing: border-box;
   height: 20px;
   line-height: 20px;
 }
 
-:deep(span.opSpanInfoArea)>svg {
+span.opSpanInfoArea>svg {
   display: inline-block;
   margin-top: 4px;
   width: 13px;
@@ -2023,7 +2023,7 @@ export default {
   vertical-align: middle;
 }
 
-.docContentItem :deep(.spanItem) {
+.docContentItem .spanItem {
   box-sizing: border-box;
   border-radius: 2px;
   display: inline-block;
@@ -2047,27 +2047,27 @@ export default {
   color: #ff4d4f;
 }
 
-:deep(.spanItem)[type='param'] .selectText {
+.spanItem[type='param'] .selectText {
   border: 1px solid #ffc53d;
 }
 
-:deep(.spanItem)[type='param'] .spanInfoArea {
+.spanItem[type='param'] .spanInfoArea {
   border: 1px solid #ffc53d;
   color: #ffc53d;
   background: #fffbe6;
 }
 
-:deep(.selectText)[commenthighlight='true']:hover {
+.selectText[commenthighlight='true']:hover {
   border: 1px solid #52c41a;
 }
 
-:deep(.spanItem).highlightItem {
+.spanItem.highlightItem {
   background-color: rgb(64, 158, 255);
   color: #fff;
 }
 
-:deep(.spanInfoArea)[highlight='true'],
-:deep(.selectText)[highlight='true'] {
+.spanInfoArea[highlight='true'],
+.selectText[highlight='true'] {
   background-color: rgb(64, 158, 255);
   color: #fff;
 }
@@ -2116,11 +2116,11 @@ export default {
   float: left;
 }
 
-:deep(.el-dialog__body) {
+.el-dialog__body {
   padding: 20px 20px !important;
 }
 
-.docContentItem :deep(.spanInfoArea) {
+.docContentItem .spanInfoArea {
   position: absolute;
   top: -25px;
   left: 0px;
@@ -2142,20 +2142,20 @@ export default {
   color: #1890ff;
 }
 
-:deep(.spanItem) .opSpanInfoArea i:nth-child(2) {
+.spanItem .opSpanInfoArea i:nth-child(2) {
   margin: 0px 5px !important;
 }
 
-:deep(.opSpanInfoArea) i:hover {
+.opSpanInfoArea i:hover {
   color: #1890ff !important;
 }
 
-.lineLabelList :deep(.spanInfoArea) {
+.lineLabelList .spanInfoArea {
   width: auto !important;
   max-width: 250px;
 }
 
-:deep(.spanInfoArea)>.spanText {
+.spanInfoArea>.spanText {
   width: 100%;
   display: inline-block;
   cursor: pointer;
@@ -2166,7 +2166,7 @@ export default {
   white-space: nowrap;
 }
 
-:deep(.opSpanInfoArea) {
+.opSpanInfoArea {
   position: absolute;
   display: none;
   background: rgba(34, 38, 44, 0.45);
@@ -2194,7 +2194,7 @@ export default {
   width: 50px;
 }
 
-:deep(.opSpanInfoArea)[mode='checkTwo'],
+.opSpanInfoArea[mode='checkTwo'],
 .lineLabelList .opSpanInfoArea[mode='checkTwo'] {
   width: 50px;
 }
@@ -2207,7 +2207,7 @@ export default {
   width: 50px;
 }
 
-:deep(.opSpanInfoArea)::before {
+.opSpanInfoArea::before {
   position: absolute;
   top: 5px;
   left: -10px;
@@ -2219,7 +2219,7 @@ export default {
   display: inline-block;
 }
 
-:deep(.selectText) {
+.selectText {
   border: 1px solid #91d5ff;
   /* background: #e6f7ff; */
   box-sizing: border-box;
@@ -2241,7 +2241,7 @@ export default {
   margin-bottom: 0px !important;
 }
 
-:deep(.spanInfoArea)[active='true'] .opSpanInfoArea,
+.spanInfoArea[active='true'] .opSpanInfoArea,
 .lineLabelItem:hover .opSpanInfoArea {
   display: inline-block;
 }

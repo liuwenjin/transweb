@@ -34,7 +34,14 @@ const config = {
     gpt: "gpt.js",
     admin: "admin.js",
     apiKey: "apiKey.js",
-    controlPanel: "controlPanel.js"
+    wxLogin: "wxLogin.js",
+    googleLogin: "googleLogin.js",
+    controlPanel: "controlPanel.js",
+    deepseekTool: "deepseekTool.js",
+    fishAudio: "fishAudio.js",
+    miniMaxVoice: "miniMaxVoice.js",
+    growthStats: "growthStats.js",
+    appAssistant: "appAssistant.js"
   },
   limitConfig: {
     urls: [/visualTool\/account$/, /\/bucket\/personal/]

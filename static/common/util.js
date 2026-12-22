@@ -605,7 +605,7 @@ webCpu.util = {
     if (name.search(/\.js$/) === -1) {
       name += ".js";
     }
-    localStorage.setItem("currentWebApp", WebTool.objectToString(webCpu.currentWebApp));
+    sessionStorage.setItem("currentWebApp", WebTool.objectToString(webCpu.currentWebApp));
     this.saveWebApp(str, folderName, name, key, callback, callback1);
   },
   saveWebApp: function (str, folderName, name, key, callback, callback1) {
@@ -651,13 +651,19 @@ webCpu.util = {
   },
   openLoginDialog: function(callback, tCallback) {
     webCpu.appMap.loginReg.callback = function (cc, dd, tt) {
+      // 微信登录在 loginDialog 内完成后通知调用方
+      dd.task.loginSuccessCallback = callback;
       dd.task.confirmCallback = function (query) {
         webCpu.adapter.login(query, function (dd) {
           if (dd.data && (dd.data.folderName || dd.data.account)) {
-            localStorage.setItem("account", dd.data.account);
-            localStorage.setItem("userName", dd.data.name || '');
-            localStorage.setItem("folderName", dd.data.folderName);
-            localStorage.setItem("userInfo", JSON.stringify(dd.data));
+            webCpu.saveUserInfoToStorage(dd.data);
+            try {
+              localStorage.setItem("account", dd.data.account);
+              localStorage.setItem("userName", dd.data.name || '');
+              localStorage.setItem("folderName", dd.data.folderName);
+            } catch (e) {
+              console.warn("[storage] 登录信息写入 localStorage 失败：", e && e.name);
+            }
             webCpu.CardItem.dismissMask(webCpu.cards.main);
             if(typeof callback === "function") {
               callback(dd.data);

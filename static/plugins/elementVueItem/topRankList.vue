@@ -176,7 +176,7 @@ export default {
   height: 100%;
 }
 
-:deep(.el-table__header) thead tr th {
+.el-table__header thead tr th {
   background-color: #f7f7f7 !important;
   color: #000 !important;
 }
@@ -200,26 +200,26 @@ export default {
   border-bottom: solid 1px #111;
 }
 
-:deep(.el-table__row) td:nth-child(1) .cell>div {
+.el-table__row td:nth-child(1) .cell>div {
   background: #8eb9f5;
   color: #fff;
   border-radius: 100%;
   font-size: 12px;
 }
 
-:deep(.el-table__row):nth-child(1) td:nth-child(1) .cell>div {
+.el-table__row:nth-child(1) td:nth-child(1) .cell>div {
   background: #d0021b;
   color: #fff;
   border-radius: 100%;
 }
 
-:deep(.el-table__row):nth-child(2) td:nth-child(1) .cell>div {
+.el-table__row:nth-child(2) td:nth-child(1) .cell>div {
   background: #ff8547;
   color: #fff;
   border-radius: 100%;
 }
 
-:deep(.el-table__row):nth-child(3) td:nth-child(1) .cell>div {
+.el-table__row:nth-child(3) td:nth-child(1) .cell>div {
   background: #faad14;
   color: #fff;
   border-radius: 100%;

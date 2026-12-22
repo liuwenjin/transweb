@@ -1,0 +1,28 @@
+{
+  "id": "wrev_q4_report_1",
+  "workId": "work_q4_report",
+  "revisionNumber": 1,
+  "parentRevisionId": null,
+  "origin": "generated",
+  "content": {
+    "mediaType": "text/html",
+    "text": "<main><h1>2026 Q4 经营汇报</h1><p>收入 1280 万元</p></main>"
+  },
+  "input": {
+    "quarter": "2026 Q4",
+    "metrics": [
+      { "name": "收入", "value": 1280, "unit": "万元" }
+    ]
+  },
+  "source": {
+    "toolVersionId": "tver_quarterly_report_1",
+    "runId": "run_q4_report"
+  },
+  "contentHash": "3333333333333333333333333333333333333333333333333333333333333333",
+  "createdAt": "2026-12-22T03:00:10Z",
+  "createdBy": {
+    "type": "ai_skill",
+    "id": "skill_transweb_ai",
+    "label": "TransWeb 应用助手"
+  }
+}

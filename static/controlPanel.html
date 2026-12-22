@@ -367,6 +367,7 @@
           <div class="actions">
             <button class="primary" onclick="serviceAction('restart')">重启 Web</button>
             <button onclick="serviceAction('status')">查看状态</button>
+            <a class="btn" href="/growth.html" target="_blank" rel="noopener" title="仅管理员账号可访问">增长分析</a>
             <a class="btn" id="siteInitLink" href="/initAdmin.html" target="_blank" rel="noopener">站点初始化</a>
             <a class="btn" href="/" target="_blank" rel="noopener">打开站点</a>
             <button class="danger" onclick="serviceAction('stop')">停止服务</button>
@@ -704,6 +705,7 @@
 
   var ICON_TEXT = {
     '刷新状态': 'refresh', '重启 Web': 'refresh', '查看状态': 'activity',
+    '增长分析': 'activity',
     '打开站点': 'external', '站点初始化': 'external', '停止服务': 'stop',
     '隐藏后台页面': 'eye-off', '恢复后台页面': 'eye', '隐藏后台': 'eye-off', '恢复后台': 'eye',
     '保存 API': 'save', '清空': 'refresh', '保存模型': 'save', '保存默认模型': 'save',

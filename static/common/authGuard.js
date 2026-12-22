@@ -34,7 +34,9 @@
   var LOOP_WINDOW = 60000;       // 登录后同一请求再次 403 时的抑制窗口
 
   // 登录流程自身的请求：这些接口返回 403 并不代表登录态失效，不应再次弹框
-  var IGNORE_URL = /\/user\/(check|sendSMS|login)\b/i;
+  // /wxLogin/* 为微信登录独立接口，/googleLogin/* 为 Google 邮箱登录接口，
+  // 登录过程中失败也不应触发短信登录弹窗。
+  var IGNORE_URL = /\/user\/(check|sendSMS|login)\b|\/wxLogin\/|\/googleLogin\//i;
 
   var activeMask = null;   // 由本脚本打开的登录框遮罩，用于判断登录框是否仍然存在
   var pendingUrl = "";     // 触发本次登录框的请求地址

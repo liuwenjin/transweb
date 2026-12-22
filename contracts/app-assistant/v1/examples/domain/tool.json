@@ -1,0 +1,14 @@
+{
+  "id": "tool_quarterly_report",
+  "ownerId": "user_demo",
+  "name": "季度汇报 PPT 生成器",
+  "summary": "把季度经营数据整理成一份可在线查看的汇报幻灯片。",
+  "tags": ["汇报", "PPT"],
+  "lifecycle": "active",
+  "visibility": "unlisted",
+  "draftVersionId": "tver_quarterly_report_2",
+  "publishedVersionId": "tver_quarterly_report_1",
+  "latestVersionNumber": 2,
+  "createdAt": "2026-12-20T08:00:00Z",
+  "updatedAt": "2026-12-22T02:30:00Z"
+}

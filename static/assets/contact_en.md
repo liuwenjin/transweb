@@ -4,4 +4,4 @@ If you have any questions, suggestions or other requests, please feel free to co
 
 If you need a refund, please contact our customer service WeChat.
 
-E-Mail: **neilking@163.com**
+E-Mail: **custom@transweb.cn**

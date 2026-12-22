@@ -3064,7 +3064,7 @@
               url: url,
               title: item.label || item.name || "子窗口",
             });
-            localStorage.agentInput = value.message.content;
+            sessionStorage.agentInput = value.message.content;
             // 返回 false 表示已接管该动作，跳过默认行为
             return false;
           }

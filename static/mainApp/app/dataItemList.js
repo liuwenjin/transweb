@@ -109,7 +109,7 @@ transweb_dataItemList({
       var tUrl = this.url + "/" + item.name;
       $.get(tUrl, function (text) {
         var tData = webCpu.util.transformAppText(text);
-        localStorage.setItem("currentWebApp", WebTool.objectToString(tData.card));
+        sessionStorage.setItem("currentWebApp", WebTool.objectToString(tData.card));
         localStorage.setItem("currentAppUrl", tUrl);
         localStorage.setItem("currentAppKey", tData.key);
         localStorage.setItem("currentAppName", item.name.replace(/\.js/, ""));
@@ -122,7 +122,7 @@ transweb_dataItemList({
       $.get(tUrl, function (text) {
         var tData = webCpu.util.transformAppText(text);
         var tName = item.name.replace(/\.js$/, "");
-        localStorage.setItem("currentWebApp", WebTool.objectToString(tData.card));
+        sessionStorage.setItem("currentWebApp", WebTool.objectToString(tData.card));
         localStorage.setItem("currentAppName", tName);
         localStorage.setItem("currentAppKey", tData.key);
         localStorage.setItem("currentAppUrl", tUrl);
@@ -192,7 +192,7 @@ transweb_dataItemList({
                   localStorage.setItem("currentAppName", name);
                   webCpu.fresh(t.card, null, true);
                   webCpu.CardItem.dismissMask(webCpu.cards.main);
-                  localStorage.setItem("currentWebApp", str);
+                  sessionStorage.setItem("currentWebApp", str);
                   webCpu.CardItem.iframeDialog(webCpu.cards.main, "新增应用", "/tool.html");
                 }, function () {
                   _self.$message({

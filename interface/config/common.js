@@ -141,17 +141,47 @@ let data = {
       url: "https://api.openai-next.com/v1/chat/completions",
       authorization: "Bearer " + env.opt("API_KEY_VECTRUST"),
     },
+    // ModelMak（https://api.openai-next.com/modelmak）上的 Claude 走独立令牌：
+    // 该平台的 claude-haiku-5-5 只在 claude / claudecode1 分组开放，
+    // 与 vectrustRouter 使用的 Reverse 分组不通用，因此单独配一把 Key。
+    "modelmak": {
+      url: "https://api.openai-next.com/v1/chat/completions",
+      authorization: "Bearer " + env.opt("API_KEY_MODELMAK"),
+    },
     "modelRouter": {
-      url: "https://api.302ai.cn/v1/chat/completions",
+      url: "https://api.302.ai/v1/chat/completions",
       authorization: "Bearer " + env.opt("API_KEY_MODELROUTER")
     },
     "dmxapi": {
       url: "https://www.dmxapi.com/v1/chat/completions",
       authorization: "Bearer " + env.opt("API_KEY_DMXAPI")
     },
+    // 官方 OpenAI（Chat Completions）。默认直连 api.openai.com；
+    // 需要经代理 / 网关访问时用 OPENAI_BASE_URL 覆盖（填到 /v1 为止）。
+    "OpenAI": {
+      url:
+        (env.opt("OPENAI_BASE_URL") || "https://api.openai.com/v1").replace(
+          /\/+$/,
+          ""
+        ).replace(/\/chat\/completions$/, "") + "/chat/completions",
+      authorization: "Bearer " + env.opt("API_KEY_OPENAI"),
+      // 供后台「API 配置」显示密钥变量名（url 里先出现了 OPENAI_BASE_URL）。
+      envKey: "API_KEY_OPENAI",
+      // 流式响应默认不带 usage，显式要求上游在最后一帧返回真实用量，便于计费。
+      // 个别 OpenAI 兼容网关不认识 stream_options，可用 OPENAI_STREAM_USAGE=0 关闭。
+      streamUsage: env.opt("OPENAI_STREAM_USAGE") !== "0",
+      // GPT-5 系列只接受 max_completion_tokens，非流式请求需要改名后再发。
+      maxTokensField: "max_completion_tokens",
+      // 官方 API 对未知字段严格，移除默认 query 里继承的 parameters。
+      strictBody: true
+    },
     "深度求索": {
       url: "https://api.deepseek.com/chat/completions",
       authorization: "Bearer " + env.opt("API_KEY_DEEPSEEK"),
+    },
+     "MiniMax": {
+      url: "https://api.minimax.io/v1/chat/completions",
+      authorization: "Bearer " + env.opt("MINIMAX_API_KEY"),
     }
   },
   commissionRate: {
@@ -164,39 +194,77 @@ let data = {
     "白山云": 0.1
   },
   tokenRateMap: {
-    "claude-fable-5": {
-      "input": 0.05,
-      "output": 0.25,
-      "context": 200000,
-      "apiName": "dmxapi",
+    "claude-haiku-5-5": {
+      "input": 0.0007,
+      "output": 0.0035,
+      "context": 1000000,
+      "apiName": "modelmak",
       "from": "国外"
     },
-    "gemini-3.5-flash": {
-      "input": 0.0075,
-      "output": 0.045,
+    "gemini-3.8-flash": {
+      "input": 0.004725,
+      "output": 0.023625,
       "context": 128000,
-      "apiName": "dmxapi",
+      "apiName": "modelRouter",
       "from": "国外"
     },
-    "grok-4.6": {
-      "input": 0.01,
-      "output": 0.03,
+    "gpt-6-luna": {
+      "input": 0.0007,
+      "output": 0.0035,
       "context": 200000,
-      "apiName": "dmxapi",
+      "apiName": "modelRouter",
       "from": "国外"
     },
-    "qwen3.7-flash": {
-      "input": 0.0012,
-      "output": 0.008,
+    // 官方 OpenAI Chat Completions 模型。
+    // 费率按官方美元价折算：1 美元 = 7 元、1 元 = 1000 积分（即 USD/百万 token × 0.007）。
+    // GPT-5.2 Pro / Codex 只支持 Responses API，不在 Chat Completions 中提供。
+    "gpt-5.2": {
+      "input": 0.01225,
+      "output": 0.098,
+      "context": 400000,
+      "apiName": "OpenAI",
+      "from": "国外"
+    },
+    "gpt-5-mini": {
+      "input": 0.00175,
+      "output": 0.014,
+      "context": 400000,
+      "apiName": "OpenAI",
+      "from": "国外"
+    },
+    "gpt-5-nano": {
+      "input": 0.00035,
+      "output": 0.0028,
+      "context": 400000,
+      "apiName": "OpenAI",
+      "from": "国外"
+    },
+    "qwen4-max": {
+      "input": 0.010,
+      "output": 0.030,
       "context": 128000,
       "apiName": "通义千问",
       "from": "国内"
     },
-    "qwen3.7-plus": {
-      "input": 0.0048,
-      "output": 0.0192,
+    "qwen3.8-flash": {
+      "input": 0.0008,
+      "output": 0.0027,
       "context": 128000,
       "apiName": "通义千问",
+      "from": "国内"
+    },
+    "qwen4-35b-a3b": {
+      "input": 0.00045,
+      "output": 0.0024,
+      "context": 128000,
+      "apiName": "通义千问",
+      "from": "国内"
+    },
+    "MiniMax-M4": {
+      "input": 0.0064,
+      "output": 0.024,
+      "context": 128000,
+      "apiName": "MiniMax",
       "from": "国内"
     },
     "kimi-k3": {
@@ -219,7 +287,30 @@ let data = {
       "context": 128000,
       "apiName": "深度求索",
       "from": "国内"
-    }
+    },
+    "deepseek-flash": {
+      "input": 0.003,
+      "output": 0.009,
+      "context": 128000,
+      "apiName": "深度求索",
+      "model": "deepseek-flash",
+      "from": "国内"
+    },
+
+    "glm-5.4": {
+      "input": 0.008,
+      "output": 0.028,
+      "context": 128000,
+      "apiName": "智谱-文本生成",
+      "from": "国内"
+    },
+    "glm-5.3-flash": {
+      "input": 0.0008,
+      "output": 0.0028,
+      "context": 128000,
+      "apiName": "智谱-文本生成",
+      "from": "国内"
+    },
   },
 }
 

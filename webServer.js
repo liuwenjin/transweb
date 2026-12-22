@@ -172,7 +172,7 @@ app.use((req, res, next) => {
     '/mathVisual': 'https://transweb.cn/workflow/docs/examples/math-visual.html',
     "demo": "https://transweb.cn/skill.html?id=580dd5317774579b532c19ae36011774&solo=true",
     "skill": "https://transweb.cn/skill.html",
-    "agent": "https://transweb.cn/index.html",
+    "agent": "https://transweb.cn/agent.html",
     "workflow": "https://transweb.cn/workflow.html",
     "skills": "https://transweb.cn/skillHub.html",
     "math": "https://transweb.cn/workflow/math.html",
@@ -230,6 +230,16 @@ const commonData = commonConfig.data || {};
 const crossOrigin = CrossOrigin.create(commonData.crossOrigin);
 app.use(crossOrigin.middleware);
 
+
+/* 作品记录可携带配音压缩包 base64（可到数十 MB）；仅对更新作品记录的接口放宽，
+   放在全局 3mb 解析之前，body-parser 解析后全局解析会自动跳过。 */
+app.use("/user/updateQuestionData", express.json({ limit: "40mb" }));
+app.use("/user/saveNarrationPackage", express.raw({
+  type: ["application/zip", "application/octet-stream"],
+  limit: "300mb"
+}));
+/* 兼容旧版前端：base64 ZIP 走 JSON 上传；新版前端走上面的 raw 二进制。 */
+app.use("/user/saveNarrationPackage", express.json({ limit: "120mb" }));
 
 app.use(express.json({ limit: '3mb' }));
 app.use(express.urlencoded({ limit: '3mb', extended: true }));
@@ -385,6 +395,32 @@ app.use(function (req, res, next) {
   res.status(404).end();
 });
 
+// 用户增长分析页闸门（/growth.html）：
+//   页面只允许已登录的管理员账号打开；未登录 / 非管理员返回 403，
+//   不把统计页 HTML 交给 express.static。接口 /growthStats/overview 另行做同样校验。
+const growthGate = require("./custom/GrowthGate.js");
+app.use(function (req, res, next) {
+  if (!growthGate.isGrowthPage(req.pathDecoded || req.path)) {
+    next();
+    return;
+  }
+  if (growthGate.isAdminSession(req)) {
+    // 管理员页面依赖会话且不含公共内容，禁止共享缓存/中间层缓存。
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("Vary", "Cookie");
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("X-Robots-Tag", "noindex, nofollow");
+    next();
+    return;
+  }
+  res.status(403);
+  res.setHeader("Cache-Control", "no-store");
+  res.setHeader("Vary", "Cookie");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  res.type("html").send(growthGate.forbiddenHtml());
+});
+
 // 静态资源缓存策略：
 // - HTML 每次协商（no-cache，304 极快），保证发布后立即生效
 // - 字体一年 immutable；图片 7 天；JS/CSS/JSON 1 小时 + stale-while-revalidate
@@ -401,12 +437,34 @@ app.use(express.static("static", {
     }
     var ext = path.extname(filePath).toLowerCase();
     if (ext === ".html") {
-      res.setHeader("Cache-Control", "no-cache");
+      // 独立应用入口（skill.html / agent.html?solo=true&id=…）允许 1 分钟强缓存，
+      // 命中后连 HTML 协商请求都省掉；其余 HTML 仍每次协商，保证发布后立即生效。
+      var reqPathAndQuery = (res.req && res.req.url) || "";
+      var isSoloAppEntry = /^\/(?:agent|skill)\.html(?:\?|$)/.test(reqPath) &&
+        /[?&]solo=(?:true|1)(?:&|$)/.test(reqPathAndQuery) &&
+        /[?&]id=[^&]+/.test(reqPathAndQuery);
+      if (isSoloAppEntry) {
+        res.setHeader("Cache-Control", "public, max-age=60");
+      } else if (!res.getHeader("Cache-Control")) {
+        // 页面自身的鉴权中间件可能已设置 private/no-store，不能被静态默认值覆盖。
+        res.setHeader("Cache-Control", "no-cache");
+      }
     } else if (ext === ".woff2" || ext === ".woff" || ext === ".ttf" || ext === ".otf") {
       res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     } else if (ext === ".png" || ext === ".jpg" || ext === ".jpeg" || ext === ".webp" || ext === ".avif" || ext === ".svg" || ext === ".ico") {
       res.setHeader("Cache-Control", "public, max-age=604800");
-    } else if (ext === ".js" || ext === ".css" || ext === ".vue" || ext === ".json") {
+    } else if (ext === ".vue") {
+      // 带 ?v= 的组件地址已经显式版本化，可以长期 immutable；
+      // 没带版本的仍每次回源，避免“代码已改但行为没变”。
+      var reqUrl = (res.req && res.req.url) || "";
+      /* 只对已确认使用版本化地址的圣诞贺卡 reviewer 放开长缓存；
+         其他 .vue 继续 no-cache，避免“改了代码但 query 没换”的陈旧问题。 */
+      if (/\/christmas-card-reviewer\.vue$/.test(reqPath) && /(?:\?|&)v=[^&]+/.test(reqUrl)) {
+        res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+      } else {
+        res.setHeader("Cache-Control", "no-cache");
+      }
+    } else if (ext === ".js" || ext === ".css" || ext === ".json") {
       res.setHeader("Cache-Control", "public, max-age=3600, stale-while-revalidate=86400");
     } else {
       res.setHeader("Cache-Control", "public, max-age=300");

@@ -1468,8 +1468,8 @@ export default {
       }, gap || 100);
     },
     loadingDefaultConfig() {
-      if (localStorage.currentPromptContent && window.parent !== window) {
-        this.textContent = localStorage.currentPromptContent;
+      if (sessionStorage.currentPromptContent && window.parent !== window) {
+        this.textContent = sessionStorage.currentPromptContent;
       }
       if (localStorage.apiDefaultConfig) {
         window.aigcInterface.interface.aigcGateway.query = JSON.parse(
@@ -1720,7 +1720,7 @@ export default {
     },
     clearInput() {
       this.textContent = "";
-      localStorage.currentPromptContent = "";
+      sessionStorage.currentPromptContent = "";
     },
     openAppLink(card) {
       let url = `${webCpu.documentPrefix}/skill.html?id=${card.documentId}`;
@@ -2139,6 +2139,15 @@ export default {
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --dur: 0.18s;
 
+  /* 输入框操作带：58px = 44px 按钮 + 上下各 7px；
+     文本域底部留白 66px = 58px 操作带 + 分隔线上方 8px；
+     分隔线与两枚按钮的左右外缘用同一个 inset 对齐 */
+  --action-btn-h: 44px;
+  --action-gap: 7px;
+  --action-strip-h: 58px;
+  --action-pad-b: 66px;
+  --action-inset: 14px;
+
   /* Element Plus 令牌：全部收束到墨色/纸白体系 */
   --el-color-primary: var(--ink);
   --el-color-primary-light-3: var(--ink-soft);
@@ -2344,7 +2353,7 @@ export default {
   font-size: 0.8125rem;
 }
 
-/* 输入框外壳：边框落在包裹层上，底部 58px（移动端 56px）为按钮专用区，
+/* 输入框外壳：底部 66px 为按钮专用区（8px 文本留白 + 58px 操作带），
    文本域本身在同层上方结束，光标/滚动都不会进入按钮区 */
 .oneKeyContentArea .inputTextareaWrap {
   display: block !important;
@@ -2353,7 +2362,7 @@ export default {
   height: auto !important;
   float: none !important;
   box-sizing: border-box;
-  padding-bottom: 58px !important;
+  padding-bottom: var(--action-pad-b) !important;
   border: 1px solid var(--line-strong) !important;
   border-radius: 0 !important;
   background: var(--surface) !important;
@@ -2423,20 +2432,22 @@ export default {
 /* --------------------------------------------------------------------------
    5. 操作条：清空（次级）/ 算力（次级）/ 生成（墨色主操作）
    -------------------------------------------------------------------------- */
+/* 两组按钮都在 58px 操作带内上下各留 7px，顶边与底边始终落在同一条线上 */
 .stepItemArea .optionsArea {
   position: absolute !important;
-  left: 14px !important;
-  bottom: 7px !important;
+  left: var(--action-inset) !important;
+  bottom: var(--action-gap) !important;
   z-index: 2 !important;
   display: inline-flex;
   align-items: center;
+  height: var(--action-btn-h);
   margin: 0 !important;
 }
 
 .stepItemArea .optionsArea .el-button {
   float: none !important;
-  height: 44px !important;
-  min-height: 44px !important;
+  height: var(--action-btn-h) !important;
+  min-height: var(--action-btn-h) !important;
   margin: 0 !important;
   padding: 0 16px !important;
   border: 1px solid var(--line-strong) !important;
@@ -2461,21 +2472,22 @@ export default {
 
 .inputActionGroup {
   position: absolute !important;
-  right: 14px !important;
-  bottom: 7px !important;
+  right: var(--action-inset) !important;
+  bottom: var(--action-gap) !important;
   z-index: 2 !important;
   display: flex !important;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
   width: auto !important;
+  height: var(--action-btn-h);
   max-width: calc(100% - 90px) !important;
   margin: 0 !important;
 }
 
 .inputActionGroup .el-button {
-  height: 44px !important;
-  min-height: 44px !important;
+  height: var(--action-btn-h) !important;
+  min-height: var(--action-btn-h) !important;
   margin: 0 !important;
   border-radius: 0 !important;
   box-shadow: none !important;
@@ -3305,10 +3317,6 @@ export default {
     padding: 18px;
   }
 
-  .oneKeyContentArea .inputTextareaWrap {
-    padding-bottom: 56px !important;
-  }
-
   .oneKeyContentArea
     .inputContentArea
     .inputTextareaWrap
@@ -3367,16 +3375,13 @@ export default {
 
 }
 
-/* 窄屏：三个操作仍贴在输入框底部，只收紧内边距 */
+/* 窄屏：操作带与分隔线左右一起收进 12px，按钮区仍是 44px + 上下各 7px */
 @media (max-width: 560px) {
-  .stepItemArea .optionsArea {
-    left: 12px !important;
-    bottom: 12px !important;
+  .oneKeyContentArea {
+    --action-inset: 12px;
   }
 
   .inputActionGroup {
-    right: 12px !important;
-    bottom: 12px !important;
     gap: 8px;
     max-width: calc(100% - 82px) !important;
   }
@@ -3488,7 +3493,7 @@ export default {
 }
 
 .oneKeyContentArea .inputActionGroup .shiny-button.el-button {
-  height: 44px !important;
+  height: var(--action-btn-h) !important;
   background: #c33a1e !important;
   border-color: #c33a1e !important;
   color: #faf7ef !important;
@@ -3556,14 +3561,14 @@ export default {
 .oneKeyContentArea .inputTextareaWrap {
   border: 0 !important;
   background: transparent !important;
-  padding: 10px 10px 66px !important;
+  padding: 10px 10px var(--action-pad-b) !important;
 }
 .oneKeyContentArea .stepItemArea::after {
   content: "";
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 58px;
+  left: var(--action-inset);
+  right: var(--action-inset);
+  bottom: var(--action-strip-h);
   height: 1px;
   background: var(--line);
   pointer-events: none;

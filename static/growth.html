@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#fafaf9">
+  <title>用户增长分析 · TransWeb</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.ico">
+  <link rel="stylesheet" href="/common/site.css">
+  <link rel="stylesheet" href="/growth.css">
+</head>
+<body class="growth-page">
+  <header class="g-header">
+    <div class="g-shell g-header__inner">
+      <a class="g-brand" href="/" aria-label="返回 TransWeb 首页">
+        <span class="g-brand__mark">TW</span>
+        <span class="g-brand__text">
+          <strong>用户增长分析</strong>
+          <small>TransWeb · Growth Analytics</small>
+        </span>
+      </a>
+      <nav class="g-header__nav" aria-label="页面导航">
+        <a class="g-link" href="/controlPanel.html">控制面板</a>
+        <a class="g-link" href="/">返回站点</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="g-shell g-main">
+    <section class="g-intro" aria-labelledby="pageTitle">
+      <p class="g-eyebrow">GROWTH / ANALYTICS</p>
+      <h1 class="g-title" id="pageTitle">用户增长状态</h1>
+      <p class="g-lede">
+        注册、活跃、工具与作品、积分消耗和购买，按日 / 周 / 月统一查看。
+        日活 / 周活 / 月活均为行为活跃：AI 生成或作品、工具保存、积分消费、积分购买；
+        不含仅登录、仅浏览或仅注册的用户。
+      </p>
+    </section>
+
+    <section id="gate" class="g-gate" hidden aria-live="polite">
+      <span class="g-gate__mark" aria-hidden="true">!</span>
+      <h2>需要管理员权限</h2>
+      <p id="gateMessage">增长统计仅允许管理员账号访问，请先使用管理员账号登录。</p>
+      <div class="g-gate__actions">
+        <a class="g-btn g-btn--primary" href="/">前往主站登录</a>
+        <button type="button" class="g-btn" id="gateRetryBtn">重新检查</button>
+        <a class="g-btn" href="/controlPanel.html">打开控制面板</a>
+      </div>
+    </section>
+
+    <div id="errorBox" class="g-alert" role="alert" hidden>
+      <div>
+        <strong>统计数据加载失败</strong>
+        <p id="errorMessage"></p>
+      </div>
+      <button type="button" class="g-btn" id="retryBtn">重试</button>
+    </div>
+
+    <section class="g-toolbar" id="toolbar" aria-label="统计筛选">
+      <div class="g-toolbar__row">
+        <div class="g-presets" id="presetGroup" role="group" aria-label="快捷区间">
+          <button type="button" class="g-chip" data-days="7">近 7 天</button>
+          <button type="button" class="g-chip is-active" data-days="30">近 30 天</button>
+          <button type="button" class="g-chip" data-days="90">近 90 天</button>
+          <button type="button" class="g-chip" data-days="365">近 12 个月</button>
+        </div>
+
+        <label class="g-field" for="startDate">
+          <span>开始</span>
+          <input type="date" id="startDate" autocomplete="off">
+        </label>
+        <label class="g-field" for="endDate">
+          <span>结束</span>
+          <input type="date" id="endDate" autocomplete="off">
+        </label>
+
+        <div class="g-segment" id="granularityGroup" role="group" aria-label="聚合粒度">
+          <button type="button" class="g-segment__btn is-active" data-granularity="day">按日</button>
+          <button type="button" class="g-segment__btn" data-granularity="week">按周</button>
+          <button type="button" class="g-segment__btn" data-granularity="month">按月</button>
+        </div>
+
+        <button type="button" class="g-btn g-btn--primary" id="refreshBtn">刷新</button>
+      </div>
+      <div class="g-toolbar__meta">
+        <span id="rangeHint" class="g-hint" aria-live="polite">正在准备统计区间…</span>
+        <span class="g-hint">时区 Asia/Shanghai · 周一起算 · 数据缓存 60 秒</span>
+      </div>
+    </section>
+
+    <div id="content">
+      <section class="g-kpis" id="kpiGrid" aria-label="核心指标">
+        <article class="g-kpi g-kpi--red">
+          <p class="g-kpi__label">注册用户总数</p>
+          <p class="g-kpi__value" id="kpiTotalUsers">—</p>
+          <p class="g-kpi__sub" id="kpiTotalUsersSub">等待数据</p>
+        </article>
+        <article class="g-kpi">
+          <p class="g-kpi__label">行为日活 DAU</p>
+          <p class="g-kpi__value" id="kpiDau">—</p>
+          <p class="g-kpi__sub" id="kpiDauSub">当天有任一行为</p>
+        </article>
+        <article class="g-kpi">
+          <p class="g-kpi__label">行为周活 WAU</p>
+          <p class="g-kpi__value" id="kpiWau">—</p>
+          <p class="g-kpi__sub" id="kpiWauSub">近 7 天滚动去重</p>
+        </article>
+        <article class="g-kpi">
+          <p class="g-kpi__label">行为月活 MAU</p>
+          <p class="g-kpi__value" id="kpiMau">—</p>
+          <p class="g-kpi__sub" id="kpiMauSub">近 30 天滚动去重</p>
+        </article>
+
+        <article class="g-kpi g-kpi--green">
+          <p class="g-kpi__label">工具总数</p>
+          <p class="g-kpi__value" id="kpiTotalTools">—</p>
+          <p class="g-kpi__sub" id="kpiTotalToolsSub">等待数据</p>
+        </article>
+        <article class="g-kpi g-kpi--green">
+          <p class="g-kpi__label">作品总数</p>
+          <p class="g-kpi__value" id="kpiTotalWorks">—</p>
+          <p class="g-kpi__sub" id="kpiTotalWorksSub">等待数据</p>
+        </article>
+        <article class="g-kpi g-kpi--ochre">
+          <p class="g-kpi__label">区间消耗积分</p>
+          <p class="g-kpi__value" id="kpiConsumed">—</p>
+          <p class="g-kpi__sub" id="kpiConsumedSub">等待数据</p>
+        </article>
+        <article class="g-kpi g-kpi--ochre">
+          <p class="g-kpi__label">区间购买积分</p>
+          <p class="g-kpi__value" id="kpiPurchased">—</p>
+          <p class="g-kpi__sub" id="kpiPurchasedSub">等待数据</p>
+        </article>
+      </section>
+
+      <section class="g-charts" aria-label="趋势图表">
+        <article class="g-card">
+          <header class="g-card__head">
+            <div>
+              <h2>用户增长</h2>
+              <p>新增注册与累计用户</p>
+            </div>
+            <span class="g-card__tag">USER</span>
+          </header>
+          <div class="g-chart">
+            <canvas id="chartUsers" role="img" aria-label="新增注册与累计用户趋势图"></canvas>
+          </div>
+        </article>
+
+        <article class="g-card">
+          <header class="g-card__head">
+            <div>
+              <h2>行为活跃用户</h2>
+              <p>AI 生成 / 工具保存 / 积分消费 / 积分购买 · 周期末滚动窗口</p>
+            </div>
+            <span class="g-card__tag">ACTIVE</span>
+          </header>
+          <div class="g-chart">
+            <canvas id="chartActive" role="img" aria-label="行为日活、行为周活、行为月活趋势图"></canvas>
+          </div>
+        </article>
+
+        <article class="g-card">
+          <header class="g-card__head">
+            <div>
+              <h2>工具与作品</h2>
+              <p>周期内新增的工具和唯一作品</p>
+            </div>
+            <span class="g-card__tag">CONTENT</span>
+          </header>
+          <div class="g-chart">
+            <canvas id="chartContent" role="img" aria-label="新增工具与作品趋势图"></canvas>
+          </div>
+        </article>
+
+        <article class="g-card">
+          <header class="g-card__head">
+            <div>
+              <h2>积分流水</h2>
+              <p>消耗积分与购买积分，购买金额见悬浮提示</p>
+            </div>
+            <span class="g-card__tag">POINTS</span>
+          </header>
+          <div class="g-chart">
+            <canvas id="chartPoints" role="img" aria-label="积分消耗与购买趋势图"></canvas>
+          </div>
+        </article>
+      </section>
+
+      <section class="g-card g-table-card" aria-labelledby="detailTitle">
+        <header class="g-card__head g-card__head--table">
+          <div>
+            <h2 id="detailTitle">周期明细</h2>
+            <p>与上方图表同源，可直接导出 CSV 核对</p>
+          </div>
+          <button type="button" class="g-btn" id="exportCsv">导出 CSV</button>
+        </header>
+        <div class="g-table-wrap">
+          <table class="g-table">
+            <caption class="g-visually-hidden">用户增长周期明细</caption>
+            <thead>
+              <tr>
+                <th scope="col">周期</th>
+                <th scope="col">新增注册</th>
+                <th scope="col">累计用户</th>
+                <th scope="col">行为 DAU</th>
+                <th scope="col">行为 WAU</th>
+                <th scope="col">行为 MAU</th>
+                <th scope="col">新增工具</th>
+                <th scope="col">新增作品</th>
+                <th scope="col">消耗积分</th>
+                <th scope="col">购买积分</th>
+                <th scope="col">购买金额</th>
+                <th scope="col">订单数</th>
+              </tr>
+            </thead>
+            <tbody id="detailBody">
+              <tr>
+                <td colspan="12" class="g-table__empty">正在加载统计数据…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="g-table-note">
+          行为 DAU 取周期末当天；行为 WAU / MAU 取截至周期末的 7 / 30 天滚动去重活跃用户。
+          行为活跃包含 AI 生成或作品、工具保存、积分消费、积分购买，不含仅登录、仅浏览或仅注册。
+          作品数按 folderName + documentId 的版本链归并，同一作品多次修改只计一次。
+          购买积分与金额仅统计 paymentOrder 中已入账的订单。
+        </p>
+      </section>
+    </div>
+
+    <div id="loading" class="g-loading" hidden aria-live="polite">
+      <span class="g-spinner" aria-hidden="true"></span>
+      <span>正在汇总统计数据…</span>
+    </div>
+  </main>
+
+  <footer class="g-footer">
+    <div class="g-shell g-footer__inner">
+      <span>TransWeb 用户增长分析</span>
+      <span>统计口径以页面说明为准 · 数据只读 · 购买积分按已入账订单统计</span>
+    </div>
+  </footer>
+
+  <script src="/common/chart.umd.min.js"></script>
+  <script src="/growth.js"></script>
+</body>
+</html>

@@ -223,7 +223,7 @@ return {
     background: transparent;
   }
 
-  :deep(.el-button--primary) {
+  .el-button--primary {
     background-color: #1a1a1e !important;
     border-color: #1a1a1e !important;
     border-radius: 3px !important;
@@ -231,29 +231,29 @@ return {
       box-shadow 0.3s ease;
   }
 
-  :deep(.el-button--primary:hover) {
+  .el-button--primary:hover {
     transform: translateY(-1px);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
   }
 
-  :deep(.el-input__wrapper),
-  :deep(.el-textarea__inner) {
+  .el-input__wrapper,
+  .el-textarea__inner {
     border-radius: 4px !important;
     box-shadow: 0 0 0 1px #e7e7eb inset !important;
     transition: box-shadow 0.3s ease;
   }
 
-  :deep(.el-input__wrapper:hover),
-  :deep(.el-textarea__inner:hover) {
+  .el-input__wrapper:hover,
+  .el-textarea__inner:hover {
     box-shadow: 0 0 0 1px #c9c9cf inset !important;
   }
 
-  :deep(.el-input__wrapper.is-focus),
-  :deep(.el-textarea__inner:focus) {
+  .el-input__wrapper.is-focus,
+  .el-textarea__inner:focus {
     box-shadow: 0 0 0 1px #1a1a1e inset !important;
   }
 
-  :deep(.el-card) {
+  .el-card {
     border-radius: 12px;
   }
 </style>

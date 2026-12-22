@@ -1,0 +1,152 @@
+[
+  {
+    "action": "tools.search",
+    "reason": "用户想复用已有的季度汇报工具。",
+    "params": {
+      "query": "季度 经营 汇报",
+      "scope": "all",
+      "callableOnly": true,
+      "limit": 10
+    }
+  },
+  {
+    "action": "tools.get",
+    "reason": "先读取目标工具的草稿与已发布指针。",
+    "params": {
+      "toolId": "tool_quarterly_report"
+    }
+  },
+  {
+    "action": "tools.getVersion",
+    "reason": "读取已发布版本的能力清单。",
+    "params": {
+      "versionId": "tver_quarterly_report_1",
+      "includeImplementation": false
+    }
+  },
+  {
+    "action": "tools.listVersions",
+    "reason": "查看该工具的全部版本。",
+    "params": {
+      "toolId": "tool_quarterly_report",
+      "limit": 20
+    }
+  },
+  {
+    "action": "tools.createDraft",
+    "reason": "用户想新建一个工具；本轮只生成草稿，不发布。",
+    "params": {
+      "request": "做一个能把季度经营数据变成在线汇报幻灯片的 Web 工具。",
+      "name": "季度汇报生成器",
+      "tags": ["汇报", "PPT"]
+    }
+  },
+  {
+    "action": "tools.revise",
+    "reason": "用户要求修改工具本身；从当前草稿生成新的草稿版本。",
+    "params": {
+      "toolId": "tool_quarterly_report",
+      "baseVersionId": "tver_quarterly_report_2",
+      "expectedDraftVersionId": "tver_quarterly_report_2",
+      "request": "把封面改成更克制的深蓝风格，保留全部图表。"
+    }
+  },
+  {
+    "action": "tools.publish",
+    "reason": "用户已明确要求发布第二版；只发布，不更改可见性之外的内容。",
+    "params": {
+      "toolId": "tool_quarterly_report",
+      "versionId": "tver_quarterly_report_2",
+      "expectedPublishedVersionId": "tver_quarterly_report_1",
+      "visibility": "unlisted"
+    }
+  },
+  {
+    "action": "tools.unpublish",
+    "reason": "用户暂时不想让 AI 再调用这个工具的线上版本。",
+    "params": {
+      "toolId": "tool_quarterly_report",
+      "expectedPublishedVersionId": "tver_quarterly_report_1"
+    }
+  },
+  {
+    "action": "tools.run",
+    "reason": "用户要用已发布的季度汇报工具生成一份作品。",
+    "params": {
+      "toolId": "tool_quarterly_report",
+      "versionId": "tver_quarterly_report_1",
+      "input": {
+        "quarter": "2026 Q4",
+        "metrics": [
+          { "name": "收入", "value": 1280, "unit": "万元" }
+        ]
+      }
+    }
+  },
+  {
+    "action": "works.list",
+    "reason": "用户要查看自己产出的作品。",
+    "params": {
+      "scope": "mine",
+      "toolId": "tool_quarterly_report",
+      "limit": 20
+    }
+  },
+  {
+    "action": "works.get",
+    "reason": "打开作品的一个历史版本。",
+    "params": {
+      "workId": "work_q4_report",
+      "revisionId": "wrev_q4_report_1"
+    }
+  },
+  {
+    "action": "works.listRevisions",
+    "reason": "查看作品版本链，准备恢复。",
+    "params": {
+      "workId": "work_q4_report",
+      "limit": 20
+    }
+  },
+  {
+    "action": "works.revise",
+    "reason": "用户要修改这一份作品，而不是修改工具。",
+    "params": {
+      "workId": "work_q4_report",
+      "baseRevisionId": "wrev_q4_report_2",
+      "request": "把标题改为“2026 年第四季度经营汇报”，其余内容不变。"
+    }
+  },
+  {
+    "action": "works.fork",
+    "reason": "用户要基于当前作品另起一份，不改变原作品。",
+    "params": {
+      "workId": "work_q4_report",
+      "revisionId": "wrev_q4_report_2",
+      "title": "Q4 经营汇报（精简版）"
+    }
+  },
+  {
+    "action": "works.restore",
+    "reason": "用户要回到第一版的内容；按规则创建新修订，不删除第二版。",
+    "params": {
+      "workId": "work_q4_report",
+      "sourceRevisionId": "wrev_q4_report_1",
+      "expectedCurrentRevisionId": "wrev_q4_report_2"
+    }
+  },
+  {
+    "action": "runs.get",
+    "reason": "查询一次工具运行是否完成。",
+    "params": {
+      "runId": "run_q4_report"
+    }
+  },
+  {
+    "action": "operations.get",
+    "reason": "轮询一次长耗时动作。",
+    "params": {
+      "operationId": "op_demo_tool_run"
+    }
+  }
+]

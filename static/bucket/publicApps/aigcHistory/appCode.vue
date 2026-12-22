@@ -42,8 +42,9 @@
     </div>
 
     <!-- 表格视图 -->
-    <el-table v-show="!isCardView" :data="result.data" class="data-table" data-edit-id="20">
-      <el-table-column v-for="d in headers" :key="d.prop" :prop="d.prop" :label="d.label" :width="d.width || 80" class-name="no-wrap-column" data-edit-id="21" />
+    <!-- 首次只挂载当前视图，避免隐藏的表格也创建 10 行 DOM；切到表格时再挂载。 -->
+    <el-table v-if="!isCardView" :data="result.data" class="data-table" data-edit-id="20">
+      <el-table-column v-for="d in headers" :key="d.prop" :prop="d.prop" :label="d.label" :width="d.width || 80" :formatter="formatCell" class-name="no-wrap-column" data-edit-id="21" />
       <el-table-column fixed="right" label="操作" width="200" data-edit-id="109">
         <template #default="scope">
           <el-button link type="primary" size="small" @click.prevent="viewAgentResult(scope.row)">
@@ -58,6 +59,7 @@
             </el-button>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item command="toolRecords">工具调用记录</el-dropdown-item>
                 <el-dropdown-item command="delete">删除</el-dropdown-item>
                 <el-dropdown-item command="copyLink">复制链接</el-dropdown-item>
                 <el-dropdown-item command="copyResult">复制aigc结果</el-dropdown-item>
@@ -88,8 +90,8 @@
             <!-- 卡片内容 -->
             <div class="card-body" data-edit-id="31">
               <div class="info-row result-row" data-edit-id="38">
-                <div class="result-content" :title="item.result" data-edit-id="40">
-                  {{ item.result || "-" }}
+                <div class="result-content" :title="item.resultPreview" data-edit-id="40">
+                  {{ item.resultPreview || "-" }}
                 </div>
               </div>
 
@@ -107,6 +109,7 @@
                     </el-button>
                     <template #dropdown>
                       <el-dropdown-menu>
+                        <el-dropdown-item command="toolRecords">工具调用记录</el-dropdown-item>
                         <el-dropdown-item command="delete">删除</el-dropdown-item>
                         <el-dropdown-item command="copyLink">复制链接</el-dropdown-item>
                         <el-dropdown-item command="copyResult">复制aigc结果</el-dropdown-item>
@@ -128,6 +131,36 @@
     <div class="pager" data-edit-id="45" v-if="result.data.length !== 0">
       <el-pagination background layout="total, prev, pager, next, jumper" :page-size="query.pageSize" :total="result.total" :current-page.sync="query.pageNo" @current-change="runQuery" data-edit-id="46" />
     </div>
+
+    <!-- 工具调用记录：按当前作品记录 id 查询挂在它下面的工具调用 -->
+    <el-dialog v-model="toolDialog.visible" title="工具调用记录" width="min(960px, 92vw)">
+      <div class="tool-dialog-meta" v-if="toolDialog.parent">
+        <span class="tool-dialog-label">所属作品：</span>
+        <span class="tool-dialog-value">{{ toolDialog.parent._id }}</span>
+        <span class="tool-dialog-label tool-dialog-gap">生成时间：</span>
+        <span class="tool-dialog-value">{{ toolDialog.parent._time }}</span>
+      </div>
+      <div class="tool-dialog-fallback" v-if="toolDialog.fallback">
+        未精确匹配到当前版本的生成记录，以下为同一文档最近的工具调用。
+      </div>
+      <el-table :data="toolDialog.data" v-loading="toolDialog.loading" class="data-table tool-record-table" size="small">
+        <el-table-column prop="tool" label="工具" width="130" show-overflow-tooltip />
+        <el-table-column prop="platform" label="平台" width="100" show-overflow-tooltip />
+        <el-table-column prop="model" label="模型" width="160" show-overflow-tooltip />
+        <el-table-column prop="pointsCost" label="积分" width="70" />
+        <el-table-column prop="result" label="调用结果" min-width="260" show-overflow-tooltip />
+        <el-table-column prop="_time" label="调用时间" width="180" />
+      </el-table>
+      <div class="tool-dialog-empty" v-if="!toolDialog.loading && toolDialog.data.length === 0">
+        这条作品记录下暂无工具调用记录（旧记录可能未关联生成记录）
+      </div>
+      <div class="pager tool-dialog-pager" v-if="toolDialog.total > toolDialog.pageSize">
+        <el-pagination background layout="total, prev, pager, next" :page-size="toolDialog.pageSize" :total="toolDialog.total" :current-page.sync="toolDialog.pageNo" @current-change="handleToolPageChange" />
+      </div>
+      <template #footer>
+        <el-button @click="toolDialog.visible = false">关闭</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -167,11 +200,26 @@
         },
         adapter: null,
         query: {
-          "documentId": "cd9749a782b310cab9a073c8c4a19f3a"
+          "documentId": "cd9749a782b310cab9a073c8c4a19f3a",
+          pageNo: 1,
+          pageSize: 10,
+          sortField: "_time",
+          sortOrder: "-1"
         },
         result: {
           total: 0,
           data: [],
+        },
+        // 工具调用记录弹窗（按作品记录 id 查询）
+        toolDialog: {
+          visible: false,
+          loading: false,
+          parent: null,
+          data: [],
+          total: 0,
+          pageNo: 1,
+          pageSize: 10,
+          fallback: false,
         },
         defaultTemplate: "-",
         introduce: "undefined",
@@ -194,6 +242,10 @@
           url: this.API_PATH,
           method: "get",
         },
+        toolRecords: {
+          url: webCpu.documentPrefix + "/deepseekTool/toolRecords",
+          method: "get",
+        },
         setDocumentAttribute: {
           url: "/user/setDocumentStatus",
           method: "post",
@@ -205,11 +257,27 @@
           dataType: "json",
         },
       });
+      // hover 预取的数据可以直接先渲染，随后静默刷新；未预取时保持原有加载流程。
+      const preload = window.__aigcHistoryPreload;
+      const documentId = String(this.query.documentId || "");
+      if (
+        preload &&
+        Date.now() - preload.time < 15000 &&
+        String(preload.documentId || "") === documentId &&
+        (!preload.folderName || preload.folderName === (localStorage.folderName || ""))
+      ) {
+        window.__aigcHistoryPreload = null;
+        this.applyQueryResult(preload.data);
+        this.runQuery(null, true);
+        return;
+      }
       this.runQuery();
     },
     "methods": {
-      "runQuery": async function(v) {
-        this.loading = true;
+      "runQuery": async function(v, silent) {
+        // 快速翻页 / 排序时只采用最后一次请求的结果，避免旧响应覆盖新列表。
+        const seq = (this._querySeq = (this._querySeq || 0) + 1);
+        if (!silent) this.loading = true;
         try {
           let condition = {};
           if (this.query.folderName) condition.folderName = this.query.folderName;
@@ -230,46 +298,145 @@
           }
 
           if (this.query.admin) condition.admin = this.query.admin;
+          // 默认只查作品记录；工具调用记录通过「操作 → 工具调用记录」单独查询。
+          if (!condition.recordType) condition.recordType = { $ne: "toolCall" };
+          if (!condition.type) condition.type = { $ne: "aigcTool" };
           if (!condition.documentId) delete condition.documentId;
 
-          this.query.pageNo = Number(v) || this.query.pageNo;
+          this.query.pageNo = Number(v) || this.query.pageNo || 1;
+          this.query.pageSize = Number(this.query.pageSize) || 10;
           const params = {
             table: this.table,
+            // result 只用于兼容旧服务端；新服务端会按 preview=1 截断为 resultPreview。
             fields: this.headers
               .map((item) => item.prop)
-              .concat(["content"])
-              .join(",") + ", documentId, baseId, versionId, isShare",
+              .concat([
+                "result",
+                "resultPreview",
+                "documentId",
+                "recordId",
+                "baseId",
+                "versionId",
+                "isShare",
+                "type",
+              ])
+              .join(","),
             condition: JSON.stringify(condition),
             sort: JSON.stringify(sort),
             pageNo: String(this.query.pageNo),
             pageSize: String(this.query.pageSize),
+            preview: "1",
+            previewLength: "240",
           };
 
           this.adapter.mongoQuery(params, (data) => {
+            if (seq !== this._querySeq) return;
             if (data.ret === 0) {
-              data.data = (data.data || []).map((item) => {
-                item._time = new Date(item.time || item._time).toLocaleString();
-                item.versionId = item.versionId || "";
-                item.isShare = item.isShare === "true";
-                item.pointsCost = item.pointsCost || 0;
-                item.version = item.versionId.slice(0, 5);
-                return item;
-              });
-              this.result = data;
-            } else {
+              this.applyQueryResult(data);
+            } else if (!silent) {
               this.$message.error(data.message || "查询失败");
             }
             this.loading = false;
           });
         } catch (err) {
           console.error(err);
-          this.$message.error("请求异常");
-          this.loading = false;
+          if (seq === this._querySeq) {
+            if (!silent) this.$message.error("请求异常");
+            this.loading = false;
+          }
         }
       },
+      "applyQueryResult": function(data) {
+        data.data = (data.data || []).map((item) => {
+          item._time = new Date(item.time || item._time).toLocaleString();
+          item.versionId = item.versionId || "";
+          item.isShare = item.isShare === "true";
+          item.pointsCost = item.pointsCost || 0;
+          item.version = item.versionId.slice(0, 5);
+          // 服务端预览优先；旧服务端返回完整 result 时在客户端补一份预览。
+          item.resultPreview = item.resultPreview || this.makePreview(item.result);
+          item.hasFullResult = item.result !== undefined && item.result !== null;
+          return item;
+        });
+        this.result = data;
+      },
+      "makePreview": function(value, length) {
+        const max = Number(length) || 240;
+        if (value === undefined || value === null) return "";
+        let text = "";
+        if (typeof value === "string") {
+          text = value;
+        } else {
+          try {
+            text = JSON.stringify(value) || String(value);
+          } catch (e) {
+            text = String(value);
+          }
+        }
+        return text.length > max ? text.slice(0, max) + "…" : text;
+      },
+      "formatCell": function(row, column, cellValue) {
+        if (column && column.property === "result") {
+          return row.resultPreview || this.makePreview(row.result);
+        }
+        return cellValue;
+      },
+      // 列表只带摘要；复制 / 查看工具记录时再按 _id 取完整 result，
+      // 并用 waiters 合并同一行的并发请求，避免重复网络请求。
+      "withFullResult": function(item, callback) {
+        callback = typeof callback === "function" ? callback : function() {};
+        if (!item) {
+          callback("");
+          return;
+        }
+        if (item.result !== undefined && item.result !== null) {
+          callback(item.result);
+          return;
+        }
+        if (item._fullResultWaiters) {
+          item._fullResultWaiters.push(callback);
+          return;
+        }
+        item._fullResultWaiters = [callback];
+        if (!item._id || !this.adapter) {
+          item._fullResultWaiters = null;
+          callback("");
+          return;
+        }
+        const finish = () => {
+          const waiters = item._fullResultWaiters || [];
+          item._fullResultWaiters = null;
+          waiters.forEach((fn) => {
+            try {
+              fn(item.result !== undefined && item.result !== null ? item.result : "");
+            } catch (e) {
+              console.error(e);
+            }
+          });
+        };
+        this.adapter.mongoQuery(
+          {
+            table: this.table,
+            fields: "_id,result",
+            condition: JSON.stringify({ _id: item._id }),
+            pageNo: "1",
+            pageSize: "1",
+          },
+          (data) => {
+            const row = data && data.ret === 0 && data.data && data.data[0];
+            if (row && Object.prototype.hasOwnProperty.call(row, "result")) {
+              item.result = row.result;
+              item.hasFullResult = true;
+            }
+            finish();
+          }
+        );
+      },
       "getResult": function(item) {
-        WebTool.copyString(item.result);
-        this.$message("该生成结果已复制到剪贴板");
+        this.withFullResult(item, (result) => {
+          WebTool.copyString(result || "");
+          this.$message("该生成结果已复制到剪贴板");
+        });
       },
       "copyLink": function(item) {
         let url = `https://transweb.cn/skill.html?id=${item.documentId}&dataId=${item._id}&dataView=true&solo=true`;
@@ -277,11 +444,19 @@
         this.$message("文档链接已复制");
       },
       "copyResult": function(item) {
-        WebTool.copyString(item.result || "");
-        this.$message("aigc结果已复制到剪贴板");
+        this.withFullResult(item, (result) => {
+          if (!result) {
+            this.$message.warning("获取完整结果失败，请稍后重试");
+            return;
+          }
+          WebTool.copyString(result);
+          this.$message("aigc结果已复制到剪贴板");
+        });
       },
       "handleItemCommand": function(command, item) {
-        if (command === "delete") {
+        if (command === "toolRecords") {
+          this.openToolRecords(item);
+        } else if (command === "delete") {
           this.deleteItem(item);
         } else if (command === "copyLink") {
           this.copyLink(item);
@@ -318,6 +493,105 @@
             );
           })
           .catch(function() {});
+      },
+      // 作品记录 id：新记录同时写了 recordId（字符串）与 _id（ObjectId）。
+      "getToolParentId": function(item) {
+        if (!item) return "";
+        return String(item.recordId || item._id || "");
+      },
+      "openToolRecords": function(item) {
+        // 旧记录需要按 result 计算 versionId 兼容 hash；预览模式下先补全完整结果。
+        this.withFullResult(item, () => {
+          this.toolDialog.visible = true;
+          this.toolDialog.parent = item;
+          this.toolDialog.data = [];
+          this.toolDialog.total = 0;
+          this.toolDialog.pageNo = 1;
+          this.toolDialog.fallback = false;
+          this.loadToolRecords();
+        });
+      },
+      "getToolResolveHashes": function(parent) {
+        const hashes = [];
+        const addHash = (value) => {
+          if (value && hashes.indexOf(value) === -1) hashes.push(value);
+        };
+        addHash(parent.versionId);
+        try {
+          if (parent.result !== undefined && parent.result !== null) {
+            if (typeof parent.result === "object") {
+              if (typeof MurmurHash !== "undefined") {
+                addHash(MurmurHash.rule(JSON.stringify(parent.result), 31));
+              }
+            } else {
+              if (typeof MurmurHash !== "undefined") {
+                addHash(MurmurHash.rule(String(parent.result), 31));
+              }
+              let json = null;
+              try {
+                json = WebTool.extractJSON(parent.result);
+              } catch (e) {}
+              if (json && typeof json === "object" && typeof MurmurHash !== "undefined") {
+                addHash(MurmurHash.rule(JSON.stringify(json), 31));
+              }
+            }
+          }
+        } catch (e) {}
+        return hashes;
+      },
+      "applyToolRecordData": function(data) {
+        data = data || { ret: 1, message: "工具调用记录查询失败" };
+        if (data.ret === 0) {
+          this.toolDialog.total = data.total || 0;
+          this.toolDialog.fallback = !!data.fallback;
+          this.toolDialog.data = (data.data || []).map((item) => {
+            item._time = new Date(item.time || item._time).toLocaleString();
+            item.pointsCost = item.pointsCost || 0;
+            item.tool = item.tool || item.label || item.type || "-";
+            return item;
+          });
+        } else {
+          this.$message.error(data.message || "工具调用记录查询失败");
+        }
+        this.toolDialog.loading = false;
+      },
+      "loadToolRecords": function() {
+        const parent = this.toolDialog.parent || {};
+        const parentId = this.getToolParentId(parent);
+        if (!parentId) {
+          this.$message({
+            type: "warning",
+            message: "缺少作品记录 id，无法查询工具调用记录",
+          });
+          return;
+        }
+        this.toolDialog.loading = true;
+
+        // 当前记录自身的 _id 和它携带的 recordId 都作为候选；
+        // 旧记录（没有 recordId）才让服务端按 versionId / documentId 解析。
+        const recordIds = [String(parent._id || ""), String(parent.recordId || ""), parentId]
+          .filter((id, index, arr) => id && arr.indexOf(id) === index);
+        const needResolve = !parent.recordId;
+        const hashes = needResolve ? this.getToolResolveHashes(parent) : [];
+
+        const params = {
+          recordId: parentId,
+          recordIds: recordIds.join(","),
+          versionId: parent.versionId || "",
+          hashes: hashes.join(","),
+          documentId: parent.documentId || "",
+          resolve: needResolve ? "1" : "0",
+          pageNo: String(this.toolDialog.pageNo),
+          pageSize: String(this.toolDialog.pageSize),
+          fields: "recordType, recordId, tool, toolType, platform, model, pointsCost, result, type, label, _time, documentId",
+        };
+        this.adapter.toolRecords(params, (data) => {
+          this.applyToolRecordData(data || { ret: 1, message: "工具调用记录查询失败" });
+        });
+      },
+      "handleToolPageChange": function(pageNo) {
+        this.toolDialog.pageNo = Number(pageNo) || 1;
+        this.loadToolRecords();
       },
       "handleChange": function(item) {
         let attr = {
@@ -774,5 +1048,60 @@
   .el-button--primary.is-link:hover,
   .el-button--primary.is-text:hover {
     color: #6e6e73;
+  }
+
+  /* 工具调用记录弹窗 */
+  .tool-dialog-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0 2px 12px;
+    font-size: 12px;
+    color: #6e6e73;
+    border-bottom: 1px solid #e7e7eb;
+  }
+
+  .tool-dialog-label {
+    color: #a5a5aa;
+  }
+
+  .tool-dialog-value {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+      monospace;
+    color: #1a1a1e;
+    word-break: break-all;
+  }
+
+  .tool-dialog-gap {
+    margin-left: 16px;
+  }
+
+  .tool-dialog-fallback {
+    margin-top: 12px;
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: #8a6d3b;
+    background: #fcf8e3;
+    border: 1px solid #faebcc;
+    border-radius: 6px;
+  }
+
+  .tool-record-table {
+    margin-top: 12px;
+    box-shadow: none;
+  }
+
+  .tool-dialog-empty {
+    padding: 28px 0;
+    text-align: center;
+    font-size: 13px;
+    color: #a5a5aa;
+  }
+
+  .tool-dialog-pager {
+    margin-top: 16px;
+    padding-top: 0;
   }
 </style>

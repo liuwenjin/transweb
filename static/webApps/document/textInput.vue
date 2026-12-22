@@ -332,9 +332,9 @@
         event: "pointer",
         eventRotation: "10deg",
       });
-      if (localStorage.currentPromptContent && window.parent !== window) {
-        this.textContent = localStorage.currentPromptContent;
-        // localStorage.currentPromptContent = "";
+      if (sessionStorage.currentPromptContent && window.parent !== window) {
+        this.textContent = sessionStorage.currentPromptContent;
+        // sessionStorage.currentPromptContent = "";
       }
       if (localStorage.apiInfo) {
         this.apiInfo = JSON.parse(localStorage.apiInfo || "{}") || this.apiInfo;

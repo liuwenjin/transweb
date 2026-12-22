@@ -33,14 +33,14 @@
   height: 100%;
 }
 
-.stepItemsArea[showheader='false'] /deep/ .el-step__head {
+.stepItemsArea[showheader='false'] .el-step__head {
   display: none !important;
 }
 
-.stepItemsArea[showheader='false'] /deep/ .el-step__arrow::before {
+.stepItemsArea[showheader='false'] .el-step__arrow::before {
   display: none;
 }
-.stepItemsArea[showheader='false'] /deep/ .el-step__arrow:after {
+.stepItemsArea[showheader='false'] .el-step__arrow:after {
   transform: none;
 }
 </style>

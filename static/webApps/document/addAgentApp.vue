@@ -213,7 +213,7 @@ export default {
     },
   },
   mounted() {
-    localStorage.currentPromptContent = this.promptContext;
+    sessionStorage.currentPromptContent = this.promptContext;
   },
   methods: {
     handleChangeRadio(v) {

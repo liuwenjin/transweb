@@ -48,6 +48,192 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
   <link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
   <meta name="theme-color" content="#4F5FFF">
+  <script>
+    /* 独立应用页（?solo=true&id=…）首屏加速：
+       1. 在页面最前面开始拉取应用文档，与 index.js / main.js 并行；
+       2. 命中本地缓存时首屏不再等待两次网络请求，后台静默刷新缓存；
+       3. 跳过 Tailwind CDN 和 11.7MB 本地兜底样式，只加载本页用到的少量工具类；
+       4. 跳过 CardItem 里首屏用不到的 bootstrap / icons / animate / jsMind 样式；
+       5. 预加载随后才动态请求的 ElementVueItem / CardItem 运行时。 */
+    (function () {
+      var q = location.search;
+      if (!/[?&]solo=(?:true|1)(?:&|$)/.test(q)) return;
+      var idMatch = q.match(/[?&]id=([^&]+)/);
+      if (!idMatch) return;
+      var id;
+      try { id = decodeURIComponent(idMatch[1]); } catch (e) { id = idMatch[1]; }
+      if (!id) return;
+
+      window.__TW_SOLO_FAST__ = true;
+      window.__ML_CARD_LITE__ = true;
+      window.tailwind = window.tailwind || { config: {} };
+
+      try {
+        var shim = document.createElement("link");
+        shim.rel = "stylesheet";
+        shim.href = "/common/solo-tailwind-shim.css";
+        document.head.appendChild(shim);
+        var assets = [
+          ["/transweb/components/CardItem/main.js", "script"],
+          ["/transweb/components/CardItem/script.js", "script"],
+          ["/transweb/components/CardItem/style.css", "style"],
+          ["/transweb/components/ElementVueItem/main.js", "script"],
+          ["/transweb/components/ElementVueItem/script.js", "script"],
+          ["/transweb/components/ElementVueItem/index.css", "style"],
+          ["/transweb/components/ElementVueItem/display.css", "style"],
+          ["/webApps/document/agent.vue", "fetch"],
+          ["/webApps/document/container.vue", "fetch"],
+          ["/webApps/document/appEditor.vue", "fetch"],
+          ["/components/loginBar.vue", "fetch"]
+        ];
+        for (var i = 0; i < assets.length; i += 1) {
+          var pre = document.createElement("link");
+          pre.rel = "preload";
+          pre.as = assets[i][1];
+          pre.href = assets[i][0];
+          document.head.appendChild(pre);
+        }
+      } catch (e) {}
+
+      function needsTailwindRuntime(text) {
+        return /tw-[A-Za-z][A-Za-z0-9_-]*/.test(text || "");
+      }
+      function loadTailwindRuntime() {
+        if (window.__TW_TAILWIND_LOADING__) return;
+        window.__TW_TAILWIND_LOADING__ = true;
+        var s = document.createElement("script");
+        s.async = true;
+        s.src = "https://cdn.tailwindcss.com";
+        s.onload = function () {
+          try {
+            if (window.__TW_TAILWIND_CONFIG__ && window.tailwind) {
+              window.tailwind.config = window.__TW_TAILWIND_CONFIG__;
+            }
+          } catch (e) {}
+        };
+        s.onerror = function () {
+          try {
+            var css = document.createElement("link");
+            css.rel = "stylesheet";
+            css.href = "/transweb/components/CardItem/tailwind.css";
+            document.head.appendChild(css);
+          } catch (e) {}
+        };
+        document.head.appendChild(s);
+      }
+
+      function needsMathJaxRuntime(text) {
+        return /MathJax|tex-chtml/.test(text || "");
+      }
+      function loadMathJaxRuntime() {
+        if (window.__TW_MATHJAX_LOADING__) return;
+        window.__TW_MATHJAX_LOADING__ = true;
+        var s = document.createElement("script");
+        s.async = true;
+        s.src = "/common/mathjax/tex-chtml.js";
+        document.head.appendChild(s);
+      }
+
+      var CACHE_KEY = "tw_app_doc_v2_" + id;
+      // 应用文档可能几十 KB 到数 MB，只放当前标签页的 sessionStorage，最多保留一份；
+      // 顺手清理旧版堆积在 localStorage 里的 tw_app_doc_v2_* 大缓存。
+      try {
+        Object.keys(localStorage).forEach(function (key) {
+          if (key.indexOf("tw_app_doc_v2_") === 0) localStorage.removeItem(key);
+        });
+      } catch (e) {}
+      try {
+        Object.keys(sessionStorage).forEach(function (key) {
+          if (key.indexOf("tw_app_doc_v2_") === 0 && key !== CACHE_KEY) sessionStorage.removeItem(key);
+        });
+      } catch (e) {}
+      var editing = /[?&]mode=(?:edit|design)(?:&|$)/.test(q);
+      var cache = null;
+      if (!editing) {
+        try { cache = JSON.parse(sessionStorage.getItem(CACHE_KEY) || "null"); } catch (e) {}
+      }
+      var preload = { id: id };
+      if (cache && cache.meta && cache.doc && cache.id === id) {
+        preload.cache = cache;
+        if (needsTailwindRuntime(cache.doc)) loadTailwindRuntime();
+        if (needsMathJaxRuntime(cache.doc)) loadMathJaxRuntime();
+      }
+      window.__TW_APP_PRELOAD = preload;
+
+      try {
+        window.__TW_APP_CACHE__ = function (meta, doc) {
+          if (!meta || !doc) return;
+          sessionStorage.setItem(CACHE_KEY, JSON.stringify({
+            id: id, time: Date.now(), meta: meta, doc: doc
+          }));
+        };
+      } catch (e) {}
+
+      var headers = {};
+      try {
+        var token = localStorage.getItem("transweb-token");
+        if (token) headers["transweb-token"] = token;
+      } catch (e) {}
+
+      var metaUrl = "/user/getDocumentData?table=pptItem&key=documentId&documentId=" + encodeURIComponent(id);
+      function loadMetaAndDoc() {
+        var metaData = null;
+        return fetch(metaUrl, { credentials: "same-origin", headers: headers })
+          .then(function (r) { return r.json(); })
+          .then(function (meta) {
+            metaData = meta;
+            var doc = meta && meta.data && meta.data[0];
+            if (!doc || !doc.document) throw new Error("no document");
+            return fetch(doc.document, { credentials: "same-origin" })
+              .then(function (r) {
+                if (!r.ok) throw new Error("document " + r.status);
+                return r.text();
+              })
+              .then(function (text) {
+                if (needsTailwindRuntime(text)) loadTailwindRuntime();
+                if (needsMathJaxRuntime(text)) loadMathJaxRuntime();
+                /* localStorage 写入放到首屏之后，避免阻塞首帧 */
+                setTimeout(function () {
+                  try { window.__TW_APP_CACHE__ && window.__TW_APP_CACHE__(metaData, text); } catch (e) {}
+                }, 0);
+                return { meta: metaData, doc: text };
+              });
+          });
+      }
+
+      if (!cache) {
+        preload.promise = loadMetaAndDoc().catch(function () { return null; });
+      } else {
+        // 缓存命中立即渲染；首屏稳定 3 秒后只查一次元信息，时间戳变了才重下文档。
+        var revalidate = function () {
+          try {
+            var oldDoc = (cache.meta && cache.meta.data && cache.meta.data[0]) || {};
+            fetch(metaUrl, { credentials: "same-origin", headers: headers })
+              .then(function (r) { return r.json(); })
+              .then(function (meta) {
+                var newDoc = meta && meta.data && meta.data[0];
+                if (!newDoc || !newDoc.document) return null;
+                if (newDoc.time === oldDoc.time && newDoc.document === oldDoc.document) return null;
+                return fetch(newDoc.document, { credentials: "same-origin" })
+                  .then(function (r) { return r.ok ? r.text() : null; })
+                  .then(function (text) {
+                    if (!text) return;
+                    if (needsTailwindRuntime(text)) loadTailwindRuntime();
+                    if (needsMathJaxRuntime(text)) loadMathJaxRuntime();
+                    try {
+                      sessionStorage.setItem(CACHE_KEY, JSON.stringify({
+                        id: id, time: Date.now(), meta: meta, doc: text
+                      }));
+                    } catch (e) {}
+                  });
+              })
+              .catch(function () {});
+          } catch (e) {}
+        };
+        setTimeout(revalidate, 3000);
+      }
+    })();
+  </script>
 
   <script type="text/javascript">
     (function (c, l, a, r, i, t, y) {
@@ -440,14 +626,99 @@
         padding-bottom: 12vh;
       }
     }
+
+    /* ========== 首屏加载动画 ========== */
+    /* 应用文档、运行时与生成页面渲染完成前先盖住空白；appEditor.vue / main.js 在真正渲染完成后移除。 */
+    .tw-boot-loader {
+      position: fixed;
+      inset: 0;
+      z-index: 500;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      background: #fafaf9;
+      color: #1a1a1e;
+      font-family: "Inter", "Noto Sans SC", -apple-system, BlinkMacSystemFont, sans-serif;
+      opacity: 1;
+      transition: opacity 0.22s ease;
+    }
+
+    .tw-boot-loader.is-hiding {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .tw-boot-loader__inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+
+    .tw-boot-loader__ring {
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2px solid #ded7c7;
+      border-top-color: #c33a1e;
+      animation: tw-boot-spin 0.85s linear infinite;
+    }
+
+    .tw-boot-loader__title {
+      margin: 18px 0 0;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.4;
+      letter-spacing: 0.08em;
+    }
+
+    .tw-boot-loader__hint {
+      margin: 8px 0 0;
+      font-size: 12px;
+      line-height: 1.6;
+      color: #6f6f6a;
+      letter-spacing: 0.04em;
+    }
+
+    .tw-boot-loader.is-slow .tw-boot-loader__hint {
+      color: #c33a1e;
+    }
+
+    .tw-boot-loader__retry {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: #c33a1e;
+      font: inherit;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+      cursor: pointer;
+    }
+
+    @keyframes tw-boot-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .tw-boot-loader__ring {
+        animation: none;
+        border-color: #c33a1e;
+        opacity: 0.7;
+      }
+
+      .tw-boot-loader {
+        transition: none;
+      }
+    }
   </style>
-  <script type="text/javascript">
-    (function (c, l, a, r, i, t, y) {
-      c[a] = c[a] || function () { (c[a].q = c[a].q || []).push(arguments) };
-      t = l.createElement(r); t.async = 1; t.src = "https://www.clarity.ms/tag/" + i;
-      y = l.getElementsByTagName(r)[0]; y.parentNode.insertBefore(t, y);
-    })(window, document, "clarity", "script", "xejk2rx33f");
-  </script>
+  <noscript>
+    <style>
+      .tw-boot-loader { display: none; }
+    </style>
+  </noscript>
 </head>
 
 <body>
@@ -455,6 +726,64 @@
   <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NFNM4T38" height="0" width="0"
       style="display:none;visibility:hidden"></iframe></noscript>
   <!-- End Google Tag Manager (noscript) -->
+  <!-- 首屏加载动画：避免页面脚本、应用文档与运行时尚未就绪时只看到一片空白 -->
+  <div class="tw-boot-loader" id="twBootLoader" role="status" aria-live="polite">
+    <div class="tw-boot-loader__inner">
+      <span class="tw-boot-loader__ring" aria-hidden="true"></span>
+      <p class="tw-boot-loader__title" id="twBootLoaderTitle">正在加载应用…</p>
+      <p class="tw-boot-loader__hint" id="twBootLoaderHint">正在准备你的页面，请稍候</p>
+    </div>
+  </div>
+  <script>
+    (function () {
+      var loader = document.getElementById("twBootLoader");
+      if (!loader) return;
+      var title = document.getElementById("twBootLoaderTitle");
+      var hint = document.getElementById("twBootLoaderHint");
+      var isEn = false;
+      try {
+        var langParam = (location.search.match(/[?&]lang=([^&]+)/) || [])[1] || "";
+        var storedLang = localStorage.getItem("lang") || "";
+        isEn = langParam === "en" ||
+          (!langParam && (storedLang === "en" || /(^|\.)transweb\.ai$/.test(location.hostname)));
+      } catch (e) {}
+      if (isEn) {
+        title.textContent = "Opening app…";
+        hint.textContent = "Preparing your page, one moment";
+      }
+      var done = false;
+      var timers = [];
+      function dismiss() {
+        if (done) return;
+        done = true;
+        timers.forEach(function (timer) { clearTimeout(timer); });
+        timers = [];
+        loader.classList.add("is-hiding");
+        loader.setAttribute("aria-hidden", "true");
+        setTimeout(function () {
+          if (loader.parentNode) loader.parentNode.removeChild(loader);
+        }, 240);
+      }
+      window.__twBootLoader = { dismiss: dismiss };
+      var slowTimer = setTimeout(function () {
+        if (done) return;
+        loader.classList.add("is-slow");
+        hint.textContent = isEn ? "Slow network — still loading…" : "网络较慢，仍在加载…";
+      }, 6000);
+      var errorTimer = setTimeout(function () {
+        if (done) return;
+        title.textContent = isEn ? "This is taking longer than expected" : "加载时间有点长";
+        hint.innerHTML = isEn
+          ? 'Please check your connection and <button type="button" class="tw-boot-loader__retry">reload</button>.'
+          : '请检查网络后 <button type="button" class="tw-boot-loader__retry">重新加载</button>';
+        var retry = hint.querySelector(".tw-boot-loader__retry");
+        if (retry) {
+          retry.addEventListener("click", function () { location.reload(); });
+        }
+      }, 30000);
+      timers = [slowTimer, errorTimer];
+    })();
+  </script>
   <!-- ================= 方案 5：HTML 语意化补强（针对纯文本爬虫） ================= -->
   <!-- 该区域包含完整的文本与 H1-H3 树状网络，保证即使 JS 执行失败或爬虫不加载 JS 时，页面仍有丰富且语义化的正文文本以供收录 -->
   <div class="seo-only" id="seoZh" lang="zh-CN">
@@ -602,9 +931,6 @@
       if (shareImg) shareImg.setAttribute("alt", "AI digital labor preview");
     });
   </script>
-  <!-- 隐藏分享图，提升加载性能 -->
-  <img src="https://transweb.cn/assets/share.jpg" style="position:absolute;width:0;height:0;opacity:0;"
-    alt="AI 数字劳动力预览图" />
 
   <div class="contentItemArea"
     style="position: fixed; inset: 0; z-index: 100;  align-items: center; justify-content: center; flex-direction: column;">
@@ -619,17 +945,29 @@
 
   <script defer src="main.js"></script>
   
-  <script async src="/common/mathjax/tex-chtml.js"></script>
   <script>
     window.MathJax = {
       tex: { inlineMath: [["$", "$"], ["\\(", "\\)"]], displayMath: [["$$", "$$"], ["\\[", "\\]"]] },
       svg: { fontCache: "global" }
     };
   </script>
-  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    if (!window.__TW_SOLO_FAST__) {
+      var mj = document.createElement("script");
+      mj.async = true;
+      mj.src = "https://transweb.cn/common/mathjax/tex-chtml.js";
+      document.head.appendChild(mj);
+    }
+  </script>
+  <script>
+    /* 独立应用页已由极简工具类替代 Tailwind CDN；其它页面保持原样。 */
+    if (!window.__TW_SOLO_FAST__) {
+      document.write('<script src="https://cdn.tailwindcss.com"><\/script>');
+    }
+  </script>
 
   <script>
-    tailwind.config = {
+    tailwind.config = window.__TW_TAILWIND_CONFIG__ = {
       prefix: 'tw-',
       theme: {
         extend: {

@@ -71,6 +71,48 @@ transweb_loginRegItem({
         method: "get",
         dataType: "json",
       },
+      // 微信登录（独立接口模块 /wxLogin/*，逻辑见 interface/wxLogin.js）
+      wxLoginConfig: {
+        url: "/wxLogin/wxLoginConfig",
+        method: "get",
+        dataType: "json",
+      },
+      wxQrCreate: {
+        url: "/wxLogin/wxQrCreate",
+        method: "post",
+        dataType: "json",
+      },
+      wxQrPoll: {
+        url: "/wxLogin/wxQrPoll",
+        method: "get",
+        dataType: "json",
+      },
+      wxQrCancel: {
+        url: "/wxLogin/wxQrCancel",
+        method: "post",
+        dataType: "json",
+      },
+      wxQrExchange: {
+        url: "/wxLogin/wxQrExchange",
+        method: "post",
+        dataType: "json",
+      },
+      wxAuthUrl: {
+        url: "/wxLogin/wxAuthUrl",
+        method: "post",
+        dataType: "json",
+      },
+      // Google 邮箱登录（独立接口模块 /googleLogin/*，逻辑见 interface/googleLogin.js）
+      googleLoginConfig: {
+        url: "/googleLogin/googleLoginConfig",
+        method: "get",
+        dataType: "json",
+      },
+      googleLogin: {
+        url: "/googleLogin/googleLogin",
+        method: "post",
+        dataType: "json",
+      },
       removeAppItem: {
         url:
           "/bucket/personal/{{folderName}}/webApps/{{name}}",
@@ -111,9 +153,9 @@ transweb_loginRegItem({
             let _that = this;
             _that.vueItem.isLogining = true;
             let meta = {};
-            if (localStorage.currentDocumentMeta) {
+            if (sessionStorage.currentDocumentMeta) {
               try {
-                meta = JSON.parse(localStorage.currentDocumentMeta);
+                meta = JSON.parse(sessionStorage.currentDocumentMeta);
                 query.rootAccount = meta.rootAccount;
                 query.root = meta.root;
               } catch (e) { }
@@ -211,10 +253,17 @@ transweb_loginRegItem({
       this.data = this.data || {};
       this.data.logined = true;
       this.data.userData = data || {};
-      localStorage.logined = true;
-      localStorage.setItem("account", data.account);
-      localStorage.setItem("userName", data["name_" + lang] || data.name || "");
-      localStorage.setItem("folderName", data.folderName);
+      // 先替换 userInfo（内部会移除大头像等大字段），避免存储将满时
+      // 下面几行小字段写入先抛 QuotaExceededError。
+      webCpu.saveUserInfoToStorage(data);
+      try {
+        localStorage.logined = true;
+        localStorage.setItem("account", data.account);
+        localStorage.setItem("userName", data["name_" + lang] || data.name || "");
+        localStorage.setItem("folderName", data.folderName);
+      } catch (e) {
+        console.warn("[storage] 登录信息写入 localStorage 失败：", e && e.name);
+      }
 
       webCpu.attachAttribute(this.defaultData, this.data);
       if (this.vueItem) {
@@ -229,7 +278,6 @@ transweb_loginRegItem({
       }
       delete data.appData;
       // delete data.image;
-      localStorage.setItem("userInfo", JSON.stringify(data));
     },
     promise: {
       beforeRender: function (c, d, t) {

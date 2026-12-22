@@ -1,0 +1,19 @@
+{
+  "id": "work_q4_report",
+  "ownerId": "user_demo",
+  "title": "2026 Q4 经营汇报",
+  "outputKind": "web_page",
+  "mediaType": "text/html",
+  "source": {
+    "toolId": "tool_quarterly_report",
+    "toolVersionId": "tver_quarterly_report_1",
+    "runId": "run_q4_report"
+  },
+  "lifecycle": "active",
+  "visibility": "private",
+  "currentRevisionId": "wrev_q4_report_2",
+  "revisionCount": 2,
+  "tags": ["季度", "经营"],
+  "createdAt": "2026-12-22T03:00:00Z",
+  "updatedAt": "2026-12-22T04:15:00Z"
+}

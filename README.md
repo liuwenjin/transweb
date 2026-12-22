@@ -1,9 +1,13 @@
-# TransWeb —— 无代码生成 AI Agent，可绑定技能与工作流
+# TransWeb —— AI 辅助创作的工具与作品管理系统
 
-> **一句话理解：** 选择一份资料，一键生成专属 AI Agent——每个 Agent 都能绑定 AI 技能或工作流；技能一句话即可生成，多个技能还能可视化编排成工作流。做完一键导出成网页，分享给任何人用。
+> **当前定位（2026-12）**：TransWeb 应用助手通过自然语言调用、创建和迭代 Web 应用工具，并把每次生成与修改沉淀为可继续使用的作品。核心资产是 **工具（Tool）** 与 **作品（Work）**；AI 技能负责自然语言入口，Web 工作台负责管理、预览、确认和回溯。
 >
-> 不用写 Prompt，不用搭数据库，不用懂技术。
-
+> - 工作台：[workspace.html](static/workspace.html)
+> - 动作接口：`POST /appAssistant/v1/actions`
+> - 契约与实现边界：[contracts/app-assistant/](contracts/app-assistant/)
+>
+> 下文保留的「Agent / 技能 / 工作流」说明对应旧版页面与历史数据，仍可用于兼容部署，不再是应用助手 v1 的领域模型。
+>
 ---
 
 ## 目录
@@ -404,6 +408,43 @@ transweb default model --api-name dmxapi --model claude-fable-5
 > 检查结果：`transweb api list`、`transweb model list`、`transweb default list`。
 > 多个 API / 模型可重复执行 `transweb api add` / `transweb model add`，同名时加 `--force` 覆盖。
 
+> **接入 ModelMak（`https://api.openai-next.com/modelmak`）的 `claude-haiku-5-5`**：
+> 该模型只在平台的 `claude` / `claudecode1` 分组开放，不能复用 `vectrustRouter` 的 `Reverse` 分组令牌。
+> `common.js` 已内置 `modelmak` 算力供应方（读 `.env` 的 `API_KEY_MODELMAK`），源码部署只需填 Key：
+> ```bash
+> transweb env set API_KEY_MODELMAK 'sk-...'
+> # 安装包部署也可用命令写入（同名模型加 --force 覆盖）
+> transweb api add modelmak --url https://api.openai-next.com/v1/chat/completions --key sk-...
+> transweb model add claude-haiku-5-5 --api-name modelmak --input 0.0007 --output 0.0035 --context 1000000 --from 国外
+> ```
+> 费率按 Anthropic ≤100K 档 `$0.10 / $0.50` 每百万 token 折算；超过 100K 的上游 5 倍档位目前仍按基础费率计费。
+
+> **接入官方 OpenAI（`api.openai.com`）**：
+> `common.js` 已内置 `OpenAI` 算力供应方（读 `.env` 的 `API_KEY_OPENAI`），并预置 3 个 Chat Completions 模型，
+> 源码部署只需填 Key 后即可在应用的「配置 AI 算力」里选用：
+> ```bash
+> transweb env set API_KEY_OPENAI 'sk-...'
+> # 可选：走代理 / 网关时覆盖根地址（填到 /v1 为止）
+> transweb env set OPENAI_BASE_URL 'https://your-gateway.example.com/v1'
+> # 设为默认模型（可选）
+> transweb default model --api-name OpenAI --model gpt-5.2
+> ```
+>
+> | 模型 | 上下文 | 官方输入 / 输出（每百万 token） | tokenRateMap（积分 / token） |
+> | --- | --- | --- | --- |
+> | `gpt-5.2` | 400,000 | $1.75 / $14.00 | `0.01225` / `0.098` |
+> | `gpt-5-mini` | 400,000 | $0.25 / $2.00 | `0.00175` / `0.014` |
+> | `gpt-5-nano` | 400,000 | $0.05 / $0.40 | `0.00035` / `0.0028` |
+>
+> 费率与内置 Claude 保持同一折算口径（1 美元 = 7 元、1 元 = 1000 积分），实际价格变化时用
+> `transweb model update <模型名> --input ... --output ... --context ... --api-name OpenAI` 覆盖即可。
+> `gpt-5.2` 的流式请求会带 `stream_options.include_usage`，最后一帧返回真实 token 用量；
+> 若代理 / 网关不认识该字段导致 400，设 `OPENAI_STREAM_USAGE=0` 关闭（改为本地估算用量）；
+> 非流式请求（Agent / 图片理解等走 `/gpt/aiGatewayRequest` 的场景）会自动把 `max_tokens` 改名为
+> `max_completion_tokens`，符合 GPT-5 系列的要求；
+> GPT-5.2 Pro / Codex 只支持 Responses API，不在 Chat Completions 内置列表中，需要时请走
+> `transweb api add` 配置支持 Responses 的网关，或改用自定义算力。
+
 #### 4. 获取 root 管理账号与万能验证
 
 管理端首次登录可使用 **root 管理账号 + 万能验证**，无需短信验证码：
@@ -451,6 +492,137 @@ transweb env set SEND_MESSAGE_API_KEY <key>
 
 - 对应 `.env` 的 `SEND_MESSAGE_API_KEY`；未配置时手机验证码登录 / 注册不可用；
 - `transweb env set` 默认会重启 Web 服务，加 `--no-restart` 可只改配置。
+
+微信登录（移动端一键 / PC 扫码，`/wxLogin/*`）：
+
+```bash
+# 公众号 AppID/Secret 可直接复用微信支付配置；也可单独设置 WX_MP_*
+transweb env set WX_LOGIN_MODE self
+transweb env set WX_MP_APP_ID wx...
+transweb env set WX_MP_APP_SECRET ...
+transweb env set WX_LOGIN_RETURN_HOSTS transweb.cn,www.transweb.cn
+```
+
+- 推荐 `WX_LOGIN_MODE=self`：二维码指向 `/wxAuth.html`，手机完成公众号网页授权后在页面内绑定手机号并确认；不需要开放平台网站应用，也不需要公众号服务器配置；
+- 公众号后台需把 `transweb.cn`（及实际使用的 www / 子域）加入「网页授权域名」；仓库根目录的 `static/3781ccfc97e84d90c0668a65843ea976.txt` 即域名校验文件，部署时需保留；
+- 账号以手机号为唯一键，微信 openid/unionid 只作为身份凭据；未验证手机号不会签发 token；
+- `WX_LOGIN_ENABLED=0` 可一键关闭入口并退回原短信登录；`WX_LOGIN_PC_CONFIRM=0` 可关闭 PC 端二次确认（不建议）；
+- 本地联调可设 `WX_LOGIN_MOCK=1`（仅非 production 生效），用固定模拟身份 + 验证码 `123456` 跑通扫码、绑定、回跳；
+- 详细设计与安全说明见 `docs/wechat-login.md`（内部资料，按 .gitignore 不随仓库发布）。
+
+Google 邮箱登录（Google Identity Services / Google One Tap，`/googleLogin/*`）：
+
+```bash
+# 在 Google Cloud Console 创建 OAuth 2.0 Client ID（Web application）
+# 把实际站点来源（如 https://transweb.cn）加入 Authorized JavaScript origins
+transweb env set GOOGLE_CLIENT_ID xxx.apps.googleusercontent.com
+transweb env set GOOGLE_LOGIN_AUTO_SELECT 1
+# 可选：仅允许指定 Google Workspace 域名
+# transweb env set GOOGLE_LOGIN_HOSTED_DOMAIN transweb.cn
+```
+
+- 登录弹窗里的 Google 区块默认**隐藏**（`GOOGLE_LOGIN_UI_ENABLED=0`）：调试接口仍返回 `enabled:false`，不加载 GSI 脚本、不触发 One Tap；要显示时在服务器设 `GOOGLE_LOGIN_UI_ENABLED=1`（并配置 `GOOGLE_CLIENT_ID`）后重启；
+- 前端（`static/components/loginDialog.vue`）加载 Google Identity Services，登录弹窗打开后自动触发 One Tap；`GOOGLE_LOGIN_AUTO_SELECT=1` 时已登录 Google 的浏览器可自动登录，否则显示 Google 官方登录按钮；
+- 服务端（`interface/googleLogin.js` + `custom/GoogleLoginTool.js`）用 Google 官方 JWKS 公钥验签 ID Token，并校验 `iss` / `aud` / `exp` / `email_verified`，通过后才签发现有 `transweb-token`；
+- 账号以邮箱为键，与「验证码登录」里输入邮箱的账号是同一个账号（`account=email`，同一 `folderName` 哈希）；首次 Google 登录自动建号，**邮箱账号初始赠送积分为 0**（手机号账号仍保持 `commonData.initPoints`）；
+- 验证码登录的账号输入框同时支持手机号、邮箱和历史用户名账号（如 `liuwenjin`）；邮箱验证码通过现有邮件通道发送（`/user/sendSMS`）；输入邮箱会统一转小写，避免大小写不同落到两个账号；没有手机号 / 邮箱的历史账号在账号框填用户名、验证码框直接填管理员万能验证码（`POWER_ADMIN`）登录，不需要点「获取验证码」；
+- 环境变量：`GOOGLE_LOGIN_ENABLED=0` 关闭入口（留空且有 `GOOGLE_CLIENT_ID` 时启用）、`GOOGLE_LOGIN_AUTO_SELECT`、`GOOGLE_LOGIN_HOSTED_DOMAIN`、`GOOGLE_LOGIN_CERTS_URL`（测试用，可选）；`GOOGLE_LOGIN_MOCK=1` 仅在非 production 生效，用 `mock` + `mockEmail` 调 `/googleLogin/googleLogin` 可本地联调；
+- 接口：`GET /googleLogin/googleLoginConfig` 返回 `{ enabled, clientId, autoSelect, hostedDomain, mock }`；`POST /googleLogin/googleLogin` 接收 `{ credential, rootAccount, root, documentId }`，成功返回 `{ login: { token, account, folderName, ... } }`。
+- 服务器无法直连 `www.googleapis.com` 时（会返回 `GOOGLE_CERTS_ERROR` / 前端「Google 登录验证服务暂时不可用」），优先使用 `custom/googleJwks.json` 内置的 Google 公钥快照验签；Google 轮换密钥后执行 `node scripts/updateGoogleJwks.js` 刷新快照并重新部署。也可用 `GOOGLE_LOGIN_CERTS_URL` 指向可访问的官方 JWKS 镜像。
+
+邮箱验证码 SMTP（`/user/sendSMS` 邮箱分支）：
+
+```bash
+transweb env set SMTP_HOST smtp.163.com          # 支持其他 SMTP 服务
+transweb env set SMTP_PORT 465
+transweb env set SMTP_SECURE 1
+transweb env set SMTP_USER your-mailbox@163.com  # 必须是能 SMTP 登录的真实邮箱账号
+transweb env set SMTP_PASS <163 客户端授权密码>   # 不是网页登录密码；需开启 POP3/SMTP 服务
+transweb env set SMTP_FROM your-mailbox@163.com  # 可选，默认等于 SMTP_USER
+```
+
+- `custom@transweb.cn` 当前 DNS 的 MX 指向 ImprovMX（`mx1/mx2.improvmx.com`），是**收件转发地址，不是可 SMTP 登录的邮箱账号**；不要把它当 `SMTP_USER`，否则 163 会返回 `535 authentication failed`。请填写实际 163 邮箱账号，或改用能验证 `transweb.cn` 发信域名的服务（如 Resend / SendGrid / SES / 企业邮）并配置相应 `SMTP_HOST`。
+- 自检：`node scripts/mailCheck.js`（只做 SMTP 登录验证，不发邮件）；`535 authentication failed` 通常是 SMTP 账号 / 授权码不正确（或把转发地址当成账号、把网页登录密码当授权码）；`Missing credentials for "PLAIN"` 是 `SMTP_PASS` 没有配置；
+- 可用其他 SMTP 服务，按 `SMTP_HOST / SMTP_PORT / SMTP_SECURE / SMTP_USER / SMTP_PASS / SMTP_FROM` 配置即可；用 `custom@transweb.cn` 作为发件人需要该服务验证 transweb.cn 域名（当前 DNS 还没有 SPF / DMARC 记录）。
+
+Fish Audio 语音能力（声音克隆 / 语音合成 / 语音识别，`/fishAudio/*`）：
+
+```bash
+transweb env set API_KEY_FISH_AUDIO <your-key>     # 必填：Fish Audio Bearer Token
+transweb env set FISH_AUDIO_TTS_MODEL s2.1-pro   # 可选：默认合成模型
+transweb env set FISH_AUDIO_ASR_MODEL transcribe-1-pro  # 可选：默认识别模型
+```
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /fishAudio/config` | 公开配置：是否可用、可选模型 / 格式、上传与文本上限、计费口径（不含密钥） |
+| `GET /fishAudio/diagnose` | 连通性诊断：返回 Fish 上游状态码、错误、账户音色数量（需登录，不返回 Key）；加 `?tts=1` 会实际合成一句「测试」以定位合成失败原因 |
+| `POST /fishAudio/tts` | 语音合成：JSON `{ text, referenceId, format, model, language, speed }`，返回 `data.audio`（base64 data URL） |
+| `POST /fishAudio/asr` | 语音识别：multipart 字段 `file`，或 JSON `audioBase64`；返回 `text / duration / segments / speakerTurns / languageCode` |
+| `POST /fishAudio/cloneVoice` | 声音克隆：multipart 字段 `file` + `title`（可选 `text` 为样本准确转写），返回可复用的音色 ID |
+| `GET /fishAudio/listVoices` | 当前账号的音色列表（按 `folderName` 隔离，支持 `page / pageSize / q / refresh`；`includeRemote=1` 时合并 Fish 账户里直接在控制台创建的音色） |
+| `GET /fishAudio/getVoice?id=` | 读取并刷新单个音色（训练中状态可轮询） |
+| `POST /fishAudio/updateVoice` | 修改音色 `title / description / visibility` |
+| `POST /fishAudio/deleteVoice` | 删除 Fish Audio 模型与本地记录 |
+
+- 密钥与上游地址只留在服务端；TTS / ASR / 克隆接口要求登录（API Key 调用需要 `ai:chat` scope），并按 Fish Audio 官方美元单价换算积分扣费（`FISH_AUDIO_BILLING=0` 可关闭）；
+- 服务端直连 `api.fish.audio`；可在服务器上运行 `node scripts/fishAudioCheck.js` 检查 Key 与音色列表，加 `--tts` 会实际合成一句「测试」；脚本不打印 Key、不使用代理；
+- 上传音频走全局 multer（`file` 字段），单文件上限 10MB，支持 wav / mp3 / m4a / ogg / webm / flac；
+- 前端统一用 `window.fishAudio`（或 `aigcInterface.fishAudio*`）：
+
+```js
+const tts = await fishAudio.tts("你好，欢迎使用 Fish Audio。", { format: "mp3" });
+new Audio(tts.audio).play();
+
+const asr = await fishAudio.asr(file, { model: "transcribe-1-pro", language: "zh" });
+console.log(asr.text, asr.segments);
+
+const clone = await fishAudio.clone(file, { title: "我的声音", text: "样本里的原话" });
+const voices = await fishAudio.voices({ page: 1, pageSize: 20 });
+```
+
+> 声音克隆建议使用 10 ~ 30 秒、单人、无背景音乐 / 混响的干净音频；克隆后的音色 ID 作为 `referenceId` 传给 `fishAudio.tts()` 即可复用。
+
+MiniMax 音色复刻 / 合成（`/miniMaxVoice/*`）：
+
+```bash
+transweb env set MINIMAX_API_KEY <your-key>       # 必填，platform.minimax.cn 控制台创建
+transweb env set MINIMAX_TTS_MODEL speech-2.8-hd  # 可选：hd 音质 / turbo 更便宜
+transweb env set MINIMAX_DEFAULT_VOICE female-chengshu
+# 国际站 Key（platform.minimax.io）必须把区域改成 .io；国内 Key 用 .cn / .minimaxi.com
+transweb env set MINIMAX_BASE_URL https://api.minimax.io
+```
+
+| 接口 | 说明 |
+| --- | --- |
+| `GET /miniMaxVoice/config` | 公开配置：是否可用、模型、57 个中文普通话音色、价格（不含密钥） |
+| `POST /miniMaxVoice/cloneVoice` | 快速复刻：multipart `file`（10 秒 ~ 5 分钟，mp3/m4a/wav）+ `title`，返回 `voice.voiceId` |
+| `GET /miniMaxVoice/listVoices` | 当前账号克隆音色 + MiniMax 账户/系统音色（默认 `includeRemote=1`）；`includeRemote=0` 只看本地。返回 `remoteMeta` 分类计数；无克隆时也会返回 57 个系统音色，列表不会为空 |
+| `POST /miniMaxVoice/importVoice` | 手动导入 MiniMax 控制台已有的 `voiceId`，保存到当前账号后立即出现在配音列表 |
+| `POST /miniMaxVoice/deleteVoice` | 删除克隆音色（同时删 MiniMax 音色与本地记录） |
+| `POST /miniMaxVoice/tts` | 语音合成：JSON `{ text, voiceId, model, format, speed, volume, pitch }`，返回 `data.audio` |
+| `GET /miniMaxVoice/diagnose` | 连通性诊断；`?tts=1` 会实际合成一句「测试」 |
+
+- 复刻 9.9 元/音色（MiniMax 在首次合成时收取），合成 2.0~3.5 元/万计费字符；当前由平台 MiniMax 账户承担，未接入积分扣费；
+- **区域不匹配会报 2049 `invalid api key`**：国内 Key 用 `https://api.minimax.cn` / `https://api.minimaxi.com`，国际 Key（`platform.minimax.io`）用 `https://api.minimax.io`；改完 `MINIMAX_BASE_URL` 必须重启；
+- MiniMax 的 `get_voice` 只返回**已激活**的克隆音色；控制台新建但未合成过的音色不会出现。结果页不提供复刻/管理入口；可通过后台 `/miniMaxVoice/cloneVoice` 或控制台创建，再用 `/miniMaxVoice/importVoice` 导入；首次合成会自动激活；
+- 设置 Key 后可在服务器执行 `node scripts/miniMaxVoiceCheck.js`（加 `--tts` 实际合成一句）验证连通性；脚本不打印 Key；
+- 前端统一用 `window.miniMaxVoice`（或 `aigcInterface.miniMaxVoice*`）：
+
+```js
+const config = await miniMaxVoice.config();
+const clone = await miniMaxVoice.clone(file, { title: "我的声音" });
+const list = await miniMaxVoice.voices({ includeRemote: true });
+const tts = await miniMaxVoice.tts("你好，欢迎使用 MiniMax。", {
+  voiceId: "female-chengshu",   // 或 clone.voice.voiceId
+  model: "speech-2.8-hd"
+});
+new Audio(tts.audio).play();
+```
+
+> 复刻音频建议 10 秒 ~ 1 分钟、单人、无背景音乐；结果页配音面板同时展示 MiniMax 系统音色和当前账号已激活的克隆音色，但不提供复刻/管理入口。
+>
+> `micro-lesson`、`micro-lesson_math`、`micro-lesson_math_high` / `middle` / `primary`、`micro-lesson_psychology` 均已接入；默认 `female-chengshu`，保留 DeepSeek 音色，按模型显示 2.0~3.5 元/万计费字符。配音浮窗和自动配音确认都支持「全部 / 系统 / 克隆」筛选，克隆为空时自动回退全部。
 
 **方式二：源码开发**
 
@@ -516,7 +688,7 @@ transweb sync all --source /path/to/transweb
 | 管理员 | `ADMIN_ACCOUNT`、`POWER_ADMIN`、`ADMIN_KEY` |
 | 微信支付 | `WX_PAY_APP_ID`、`WX_PAY_APP_SECRET`、`WX_PAY_APP_KEY`（APIv2 32 位）、`WX_PAY_MCH_ID`、`WX_PAY_NOTIFY`、`WX_PAY_ORDER_URL`、`WX_PAY_QUERY_URL`、`WX_PAY_APP_ID001` / `WX_PAY_APP_SECRET001`（小程序通道） |
 | 短信 / 系统接口 | `SEND_MESSAGE_API_KEY`（螺丝帽短信）、`JEV_API_ENDPOINT` |
-| 模型/语音/搜索 | `API_KEY_DEEPSEEK`、`API_KEY_TONGYI`、`API_KEY_ZHIPU_*`、`API_KEY_VOLCANO_*`、`API_KEY_SERPAPI`、`API_KEY_AZURE_SPEECH` 等 |
+| 模型/语音/搜索 | `API_KEY_DEEPSEEK`、`API_KEY_TONGYI`、`API_KEY_ZHIPU_*`、`API_KEY_VOLCANO_*`、`API_KEY_SERPAPI`、`API_KEY_AZURE_SPEECH`、`API_KEY_FISH_AUDIO`、`MINIMAX_API_KEY` 等 |
 
 > 密钥均通过 `custom/env.js` 从环境变量读取；生产部署请务必轮换历史默认值并妥善保管 `.env`。
 

@@ -378,7 +378,7 @@
       app.tProxy = false;
     }
 
-    let wApp = WebTool.stringToObject(localStorage.currentWebApp);
+    let wApp = WebTool.stringToObject(sessionStorage.currentWebApp);
     webCpu.initAppItem(container, app, wApp, function (c, d, t) {
       type = tType || type;
       if (type && webCpu.util && webCpu.util.callbackMap && typeof webCpu.util.callbackMap[type] === "function") {
@@ -597,7 +597,7 @@
 
   var previewItem = function (container, type, data) {
     if (type === "WebApp") {
-      data = data || localStorage.getItem("currentWebApp");
+      data = data || sessionStorage.getItem("currentWebApp");
       data = eval('(' + data + ')');
       initWebApp(container, data);
     } else {

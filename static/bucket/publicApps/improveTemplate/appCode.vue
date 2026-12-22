@@ -223,48 +223,48 @@ return {
     background: transparent;
   }
 
-  :deep(.el-button--primary) {
+  .el-button--primary {
     background: #1a1a1e !important;
     border-color: #1a1a1e !important;
     border-radius: 3px !important;
     transition: transform 0.3s ease, box-shadow 0.3s ease;
   }
 
-  :deep(.el-button--primary:hover) {
+  .el-button--primary:hover {
     transform: translateY(-1px);
     box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
   }
 
-  :deep(.el-input__wrapper),
-  :deep(.el-textarea__inner) {
+  .el-input__wrapper,
+  .el-textarea__inner {
     border-radius: 4px !important;
     border: 1px solid #e7e7eb !important;
     transition: border-color 0.3s ease, box-shadow 0.3s ease;
   }
 
-  :deep(.el-input__wrapper:hover),
-  :deep(.el-textarea__inner:hover) {
+  .el-input__wrapper:hover,
+  .el-textarea__inner:hover {
     border-color: #c9c9cf !important;
   }
 
-  :deep(.el-input__wrapper.is-focus),
-  :deep(.el-textarea__inner:focus) {
+  .el-input__wrapper.is-focus,
+  .el-textarea__inner:focus {
     border-color: #1a1a1e !important;
   }
 
-  :deep(.el-table th) {
+  .el-table th {
     background: rgba(250, 250, 252, 0.5) !important;
     color: #6e6e73 !important;
     font-weight: 500 !important;
   }
 
-  :deep(.el-pagination.is-background .el-pager li.is-active) {
+  .el-pagination.is-background .el-pager li.is-active {
     background: #1a1a1e !important;
     border-radius: 8px !important;
     color: #fafafc !important;
   }
 
-  :deep(.el-card) {
+  .el-card {
     border-radius: 12px !important;
   }
 </style>

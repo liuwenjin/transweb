@@ -1794,7 +1794,6 @@ WebCpu.prototype.runWebApp = function (container, app, config, style) {
     if (typeof app.callback === "function") {
       app.callback(data);
     }
-    localStorage.setItem("transwebWebApp", WebTool.objectToString(data));
 
     _self.initProject(container, data);
   });
@@ -3025,7 +3024,9 @@ WebCpu.prototype.renderHTML = function (elem, htmlStr, type) {
       var str = style.innerHTML;
       str = WebTool.json2css(WebTool.css2json(str), id);
       style.innerHTML = str;
-      if (elem.parentNode) {
+      /* 容器还没挂进文档时，样式先放 head：否则样式会挂在游离父节点上，
+         容器后续才接入文档，慢设备上会出现「内容先出现、样式晚一帧」的闪烁。 */
+      if (elem.parentNode && elem.isConnected) {
         elem.parentNode.appendChild(style);
       } else {
         document.head.appendChild(style);
@@ -3265,7 +3266,81 @@ WebCpu.prototype.initProject = function (elem, webApp) {
   this.addCardItem(elem, myCard);
 };
 
-WebCpu.prototype.getDocumentApp = function (id, callback, type) {
+WebCpu.prototype.getDocumentApp = function (id, callback, type, options) {
+  // 可选缓存：只有显式传 options.cache === true 时才启用，
+  // 其他调用方保持“每次重新拉取”的原有语义。
+  options = options || {};
+  // 历史记录是内置工具，所有入口（包括生成应用自带的 appMap 菜单）都复用同一份代码。
+  // 对其他应用不启用缓存，避免影响编辑后立即生效的语义。
+  const historyId =
+    this.appConfig && this.appConfig.aigcHistory
+      ? String(this.appConfig.aigcHistory)
+      : "";
+  const isHistoryApp = !!historyId && String(id) === historyId;
+  const useCache = options.cache === true || isHistoryApp;
+  const ttl = Math.max(1000, Number(options.ttl) || 60000);
+  const cacheKey = `${id}::${type || ""}`;
+  const cache =
+    this._documentAppCache || (this._documentAppCache = new Map());
+  const inflight =
+    this._documentAppInflight || (this._documentAppInflight = new Map());
+
+  // 缓存命中或并发等待时都返回副本，避免 openDocumentApp 把 dsl
+  // attach 到缓存对象上，导致下一次打开串入上一次的 query/documentId。
+  const clonePayload = (payload) => ({
+    app: WebTool.copyObject(payload.app),
+    content: WebTool.copyObject(payload.content),
+    rData: payload.rData,
+  });
+
+  let inflightTimer = null;
+  if (useCache) {
+    const entry = cache.get(cacheKey);
+    if (entry && Date.now() - entry.time < ttl) {
+      const payload = clonePayload(entry.payload);
+      if (typeof callback === "function") {
+        callback(payload.app, payload.content, payload.rData);
+      }
+      return;
+    }
+    if (entry) cache.delete(cacheKey);
+
+    const waiters = inflight.get(cacheKey);
+    if (waiters) {
+      waiters.push(callback);
+      return;
+    }
+    inflight.set(cacheKey, [callback]);
+    // 网络层没有错误回调；超时清掉 in-flight 占位，避免后续点击永远复用失败请求。
+    inflightTimer = setTimeout(function () {
+      if (inflight.get(cacheKey)) inflight.delete(cacheKey);
+    }, Math.max(ttl, 20000));
+  }
+
+  const finish = (payload) => {
+    if (inflightTimer) {
+      clearTimeout(inflightTimer);
+      inflightTimer = null;
+    }
+    if (useCache) {
+      cache.set(cacheKey, { time: Date.now(), payload });
+      const waiters = inflight.get(cacheKey) || [];
+      inflight.delete(cacheKey);
+      waiters.forEach((cb) => {
+        try {
+          if (typeof cb === "function") {
+            const item = clonePayload(payload);
+            cb(item.app, item.content, item.rData);
+          }
+        } catch (e) {
+          console.error("getDocumentApp callback error:", e);
+        }
+      });
+    } else if (typeof callback === "function") {
+      callback(payload.app, payload.content, payload.rData);
+    }
+  };
+
   let time = new Date().getTime();
   let url =
     `${this.documentPrefix}/user/getDocumentFile?documentId=${id}&_time=${time}`;
@@ -3296,9 +3371,7 @@ WebCpu.prototype.getDocumentApp = function (id, callback, type) {
       app.dsl.data.content = content;
     }
 
-    if (typeof callback === "function") {
-      callback(app, content, rData);
-    }
+    finish({ app, content, rData });
   };
   let request = null;
   if (location.hostname !== "") {
@@ -3319,6 +3392,16 @@ WebCpu.prototype.getDocumentApp = function (id, callback, type) {
       tCallback
     );
   }
+};
+
+// 手动失效缓存（例如应用代码发布后）；不传 id 时清空全部。
+WebCpu.prototype.clearDocumentAppCache = function (id, type) {
+  if (!this._documentAppCache) return;
+  if (id === undefined) {
+    this._documentAppCache.clear();
+    return;
+  }
+  this._documentAppCache.delete(`${id}::${type || ""}`);
 };
 
 WebCpu.prototype.renderAppItem = function (elem, id, dsl, type) {
@@ -3415,12 +3498,18 @@ WebCpu.prototype.playScript = function (
       },
     },
   };
+  if(typeof script === "object" && script.timeEvents) {
+    delete app.url;
+    delete app.query;
+    delete app.requestType;
+    app.data = script;
+  }
   if (!key) {
     delete app.dsl.url;
     delete app.dsl.query;
     delete app.dsl.requestType;
-    localStorage.transwebScript = localStorage.transwebScript || "{}";
-    app.dsl.data = JSON.parse(localStorage.transwebScript);
+    sessionStorage.transwebScript = sessionStorage.transwebScript || "{}";
+    app.dsl.data = JSON.parse(sessionStorage.transwebScript);
   }
   let elem = document.createElement("div");
   elem.classList.add("scriptPlayerMask");
@@ -4558,7 +4647,6 @@ WebTool.exportWebApp = function (baseItem, content, params, meta, callback) {
       rootAccount: meta.rootAccount || localStorage.folderName || "",
       folderName: meta.folderName || localStorage.folderName || "",
       userName: meta.userName || localStorage.userName,
-      spec: params.spec || "",
       type: params.type,
       documentType: params.documentType || "skill",
       name: params.name,
@@ -4577,7 +4665,7 @@ WebTool.exportWebApp = function (baseItem, content, params, meta, callback) {
     appData.documentMeta.apiName = params.apiName;
     appData.documentMeta.model = params.model;
   }
-
+  console.log("appData.documentMeta: ", appData.documentMeta);
   let id = MurmurHash.rule(JSON.stringify(appItem) + new Date().getTime() + Math.random(), 31);
   appData.documentMeta.documentId = id;
   baseItem.saveContentData(appData, id, async (rData) => {
@@ -9044,8 +9132,113 @@ window.KrokiClient = KrokiClient;
 
 
 window.webCpu = new WebCpu();
+
+/*
+ * localStorage 只保存 userInfo 的轻量副本。
+ * 头像 base64（`image`）和 agentList_* 可能达到几十 KB，当浏览器
+ * localStorage 已接近配额时，直接 setItem 会抛 QuotaExceededError，
+ * 并且打断登录成功回调（用户名 / 头像 / API Key / 右上角都不会刷新）。
+ * 这里先去掉单字段 >4KB 的大字段，再用最小核心字段兜底，最后尝试清理
+ * 旧的 userInfo 后再写；始终不抛异常，保证登录流程继续。
+ */
+webCpu.saveUserInfoToStorage = function (data) {
+  if (!data || typeof data !== "object") return false;
+  var light = {};
+  Object.keys(data).forEach(function (key) {
+    var value = data[key];
+    if (value === undefined) return;
+    try {
+      var str = JSON.stringify(value);
+      if (typeof str === "string" && str.length > 4096) return;
+    } catch (e) {
+      return;
+    }
+    light[key] = value;
+  });
+  var minimal = {
+    account: data.account || "",
+    folderName: data.folderName,
+    name: data.name || data.name_zh || data.name_en || "",
+    name_zh: data.name_zh,
+    name_en: data.name_en,
+    role: data.role || [],
+    tokenLimit: data.tokenLimit,
+    tokenUsed: data.tokenUsed,
+    subscription: data.subscription,
+    logined: data.logined
+  };
+  try {
+    localStorage.setItem("userInfo", JSON.stringify(light));
+    return true;
+  } catch (e) {}
+  try {
+    localStorage.setItem("userInfo", JSON.stringify(minimal));
+    return true;
+  } catch (e) {}
+  try {
+    localStorage.removeItem("userInfo");
+    localStorage.setItem("userInfo", JSON.stringify(minimal));
+    return true;
+  } catch (e) {
+    console.warn(
+      "[storage] userInfo 写入失败（localStorage 配额不足），已跳过 userInfo 缓存，不影响登录：",
+      e && e.name
+    );
+    return false;
+  }
+};
 webCpu.documentPrefix = location.origin;
 webCpu.componentPath = webCpu.documentPrefix + "/transweb/components";
+
+/*
+ * 大体积的临时数据不再写 localStorage：启动时把旧版本遗留的这些键
+ * 迁移到 sessionStorage（同标签页可继续用，关标签页自动清），并清掉
+ * 旧版按应用累积的整份文档缓存 tw_app_doc_v2_* 与废弃的 transwebWebApp。
+ */
+webCpu.migrateLargeLocalStorage = function () {
+  var moveKeys = [
+    "currentWebApp",
+    "agentInput",
+    "currentPromptContent",
+    "currentDocumentMeta",
+    "transwebScript",
+    "currentAppParams"
+  ];
+  moveKeys.forEach(function (key) {
+    try {
+      var value = localStorage.getItem(key);
+      if (value === null) return;
+      if (sessionStorage.getItem(key) === null) {
+        sessionStorage.setItem(key, value);
+      }
+      if (sessionStorage.getItem(key) !== null) {
+        localStorage.removeItem(key);
+      }
+    } catch (e) {}
+  });
+  try { localStorage.removeItem("transwebWebApp"); } catch (e) {}
+  // 旧版 userInfo 里的头像 / agentList 也可能很大，启动时顺便缩成轻量版本。
+  try {
+    var userInfoRaw = localStorage.getItem("userInfo");
+    if (userInfoRaw) {
+      var userInfoObj = JSON.parse(userInfoRaw);
+      if (userInfoObj && typeof userInfoObj === "object") {
+        webCpu.saveUserInfoToStorage(userInfoObj);
+      }
+    }
+  } catch (e) {}
+  try {
+    Object.keys(localStorage).forEach(function (key) {
+      if (
+        key.indexOf("tw_app_doc_v2_") === 0 ||
+        /^i18n_en_v\d+$/.test(key)
+      ) {
+        localStorage.removeItem(key);
+      }
+    });
+  } catch (e) {}
+};
+webCpu.migrateLargeLocalStorage();
 
 // 1. 辅助函数：简化 URL 参数获取
 const _getQuery = (key) => WebTool.urlQuery(location.href, key);
@@ -11298,7 +11491,7 @@ window.addEventListener("message", (event) => {
   // 约定通过 action 字段来识别执行脚本的消息
   if (data.action === "EXECUTE_SCRIPT" && data.scriptData) {
     console.log("Iframe received script from parent, executing...");
-    localStorage.transwebScript = JSON.stringify(data.scriptData);
+    sessionStorage.transwebScript = JSON.stringify(data.scriptData);
     webCpu.executeScript(data.scriptData, "");
   }
 });

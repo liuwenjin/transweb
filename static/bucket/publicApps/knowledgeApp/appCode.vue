@@ -1457,7 +1457,7 @@
 }
 
 /* Muse 风格统一：品牌蓝控件、弹窗与表单 */
-:deep(.el-button--primary) {
+.el-button--primary {
   --el-button-bg-color: #1A1A1E;
   --el-button-border-color: #1A1A1E;
   --el-button-hover-bg-color: #2E2E33;
@@ -1467,39 +1467,39 @@
   border-radius: 999px;
 }
 
-:deep(.el-dialog) {
+.el-dialog {
   border-radius: 12px !important;
   overflow: hidden;
   box-shadow: 0 25px 50px -12px rgba(26, 26, 30, 0.18) !important;
 }
 
-:deep(.el-dialog__header) {
+.el-dialog__header {
   margin-right: 0;
   padding: 20px 24px 12px;
   border-bottom: 1px solid #FAFAFC;
 }
 
-:deep(.el-dialog__title) {
+.el-dialog__title {
   font-weight: 400;
   font-size: 1.125rem;
   color: #1A1A1E;
 }
 
-:deep(.el-dialog__body) {
+.el-dialog__body {
   padding: 20px 24px;
 }
 
-:deep(.el-dialog__footer) {
+.el-dialog__footer {
   padding: 12px 24px 20px;
   border-top: 1px solid #FAFAFC;
 }
 
-:deep(.el-select__wrapper),
-:deep(.el-input__wrapper) {
+.el-select__wrapper,
+.el-input__wrapper {
   border-radius: 10px;
 }
 
-:deep(.el-tag) {
+.el-tag {
   --el-tag-bg-color: #F3F3F5;
   --el-tag-border-color: #EBEBEF;
   --el-tag-text-color: #2E2E33;

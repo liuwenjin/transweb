@@ -7,10 +7,10 @@ var I18N = {
     "nav.pricing": "透明计费",
     "nav.faq": "常见疑问",
     "nav.menu": "打开菜单",
-    "hero.title.1": "丢入一份文档，3 分钟",
-    "hero.title.2": "生成你的专属 AI 助教",
-    "hero.subtitle.1": "不写复杂 Prompt，不用搭建工作流。",
-    "hero.subtitle.2": "上传教材、手册或研报，瞬间拥有一个随时待命的领域专家。",
+    "hero.title.1": "用自然语言",
+    "hero.title.2": "调用、创建、迭代 Web 工具",
+    "hero.subtitle.1": "TransWeb 应用助手是 AI 辅助创作的工具和作品管理系统。",
+    "hero.subtitle.2": "把想做的工具说出来，把每一次生成和修改留下——在同一个工作台里继续复用、继续迭代。",
     "social.proof": "已为教育者、研究员与企业团队构建了 12,000+ 个专属 AI 助教",
     "process.title": "极简三步，从静态资料到互动助教。",
     "process.desc": "不用写 Prompt，不用搭工作流。导入、理解、解答，三步到位。",
@@ -118,13 +118,21 @@ var I18N = {
     "footer.quote": "摒弃复杂，直抵所求。",
     "drop.click": "点击选择文档",
     "drop.or": "或将文件拖拽到此处",
-    "drop.hint": "支持 .md / .txt / .pdf / .docx，单个文件不超过 20MB",
+    "drop.hint": "支持 .md / .txt / .pdf / .docx",
     "drop.repick": "点击可重新选择文档",
     "drop.parsing": "正在解析文档…",
     "drop.parsingHint": "正在读取并解析文档内容，请稍候…",
-    "drop.ariaEmpty": "选择或拖拽文档到此处",
-    "drop.ariaSelected": "已选择文档：{name}，点击重新选择",
+    "drop.ariaEmpty": "选择或拖拽文档到此处；支持 md、txt、pdf、docx，单个文件 ≤ {size}，正文 ≤ {chars} 字符",
+    "drop.ariaSelected": "上传成功：{name}，正文 {chars} 字符，点击可重新选择",
+    "drop.limitsInline": "上传限制：文件 ≤ {size} · 正文 ≤ {chars} 字符",
+    "drop.uploaded": "上传成功",
+    "drop.uploadedHint": "文件已就绪，点击下方按钮开始生成",
+    "drop.fileSize": "文件 {size}",
+    "drop.textChars": "正文 {chars} 字符",
+    "drop.fixHint": "建议按章节拆分为多份资料，或删除图片 / 附件后重新导出 PDF / DOCX。",
     "cta.generate": "立即一键生成 AI 助教",
+    "cta.selectFirst": "请先选择文档",
+    "cta.fixDoc": "请调整文档后重试",
     "trust.note": "按实际用量计费 · 闲置零成本 · 生成后展示积分与用量明细",
     "agentCreator.loading.title": "正在加载创建器…",
     "agentCreator.loading.desc": "正在加载智能体创建组件，请稍候…",
@@ -150,10 +158,14 @@ var I18N = {
     "result.downloadPage": "下载 Agent 网页",
     "result.back": "返回重新创建",
     "status.unsupported": "不支持的文件类型：{ext}",
-    "status.tooLarge": "文件超过 20MB 大小限制",
-    "status.selected": "已选择文档：{name}",
+    "status.tooLarge": "文件 {size}，超过 {limit} 上限",
+    "status.selected": "已选择文档：{name} · {chars} 字符",
+    "status.docLegacy": "旧版 .doc 暂不支持，请另存为 .docx 后重试",
+    "status.tooManyBytes": "正文编码后约 {size}，超过服务端 {limit} 请求上限，请拆分文档",
+    "status.tooLong": "正文 {chars} 字符，超过 {limit} 字符上限，请拆分或精简",
+    "status.emptyDoc": "未从文档中提取到文字，可能是扫描版 PDF；请换用可复制文字的文档，或先做 OCR",
     "status.needDoc": "请先选择一份文档",
-    "status.parseFail": "文档解析失败，请重试",
+    "status.parseFail": "文档解析失败，请确认文件可正常打开后重试",
     "progress.parsing": "解析文档...",
     "progress.done": "创建完成",
     "copy.ok": "Agent URL 已成功复制到剪贴板",
@@ -190,8 +202,8 @@ var I18N = {
     "mySubscriptions": "我的订阅",
     "myPpt": "我的作品",
     "codeLogin": "验证码登录",
-    "phonePlaceholder": "请输入手机号",
-    "phoneErrorTips": "请输入正确的手机号",
+    "phonePlaceholder": "请输入手机号、邮箱或账号",
+    "phoneErrorTips": "请输入正确的手机号、邮箱或账号",
     "codePlaceholder": "请输入验证码",
     "getCodeTips": "获取验证码",
     "waitCodeTips": "后可重新获取",
@@ -223,6 +235,73 @@ var I18N = {
     "loginBar.unitMillion": "百万+",
     "loginBar.unitTenThousand": "万+",
     "loginBar.unitThousand": "千+",
+    "loginBar.wxScanTitle": "微信扫码登录",
+    "loginBar.wxOneClickTitle": "微信一键登录",
+    "loginBar.wxScanHint": "使用微信扫一扫，登录后自动跳转",
+    "loginBar.wxQrScanHintMobile": "请用另一台手机打开微信「扫一扫」，扫描后回到本页确认登录",
+    "loginBar.wxWaiting": "等待扫码…",
+    "loginBar.wxLoading": "正在获取二维码…",
+    "loginBar.wxScanned": "已扫码，请在手机上确认",
+    "loginBar.wxPhoneOnPhone": "请在手机上完成手机号绑定",
+    "loginBar.wxApproved": "已确认，请点击下方完成登录",
+    "loginBar.wxSuccess": "登录成功",
+    "loginBar.wxExpired": "二维码已过期",
+    "loginBar.wxRefresh": "刷新二维码",
+    "loginBar.wxOneClick": "微信一键登录",
+    "loginBar.wxMobileHint": "首次登录需绑定手机号，之后一键登录",
+    "loginBar.wxNotInWechat": "请在微信中打开本页，或使用手机号验证码登录",
+    "loginBar.wxMiniProgramHint": "请在小程序内使用手机号登录，或使用验证码登录",
+    "loginBar.wxIframeHint": "当前嵌入环境不支持微信登录，请使用手机号验证码登录",
+    "loginBar.wxSmsLogin": "手机号验证码登录",
+    "loginBar.wxOr": "或",
+    "loginBar.wxAgreePrefix": "我已阅读并同意",
+    "loginBar.wxViewAgreement": "《用户协议》",
+    "loginBar.wxOrSms": "或使用手机号登录",
+    "loginBar.wxTab": "微信",
+    "loginBar.smsTab": "验证码",
+    "loginBar.wxSwitchToSms": "使用验证码登录",
+    "loginBar.wxTabAria": "登录方式",
+    "loginBar.wxAgreeRequired": "请先勾选同意《用户协议》",
+    "loginBar.wxDisabled": "微信登录暂未开放，请使用手机号验证码登录",
+    "loginBar.wxQrLoadFailed": "二维码加载失败，请刷新重试",
+    "loginBar.wxOpenLink": "打开登录链接",
+    "loginBar.wxClose": "关闭",
+    "loginBar.wxQrAria": "微信扫码登录二维码",
+    "loginBar.wxCancelled": "登录已取消",
+    "loginBar.wxAlreadyDone": "该二维码已完成登录",
+    "loginBar.wxConfirmSubmit": "确认登录",
+    "loginBar.wxExpiredState": "登录已过期，请重试",
+    "loginBar.wxPhoneInvalid": "请输入正确的手机号",
+    "loginBar.wxCodeInvalid": "验证码不正确或已过期",
+    "loginBar.wxSmsTooFrequent": "验证码发送过于频繁，请稍后再试",
+    "loginBar.wxSmsLimit": "该手机号今日验证码次数已达上限",
+    "loginBar.wxSmsAttempts": "验证码错误次数过多，请重新获取",
+    "loginBar.wxSmsRequired": "请先获取验证码",
+    "loginBar.wxSmsSendFailed": "验证码发送失败，请稍后重试",
+    "loginBar.wxPhoneBoundOther": "该手机号已绑定其他微信，请联系客服",
+    "loginBar.wxWechatBoundOther": "该微信已绑定其他手机号，请联系客服",
+    "loginBar.wxNetwork": "网络异常，请稍后重试",
+    "loginBar.wxGenericError": "登录失败，请稍后重试",
+    "loginBar.googleTitle": "Google 邮箱自动登录",
+    "loginBar.googleHint": "使用已验证的 Google 邮箱登录；首次登录自动创建账号",
+    "loginBar.googleDomainHint": "仅支持 @{domain} 的 Google 邮箱",
+    "loginBar.googleOr": "或",
+    "loginBar.googleLoading": "正在加载 Google 登录…",
+    "loginBar.googleBusy": "正在验证 Google 账号…",
+    "loginBar.googleUnavailable": "Google 登录暂不可用",
+    "loginBar.googleScriptError": "Google 登录加载失败，请检查网络后重试",
+    "loginBar.googleAgreementPrefix": "继续即表示同意",
+    "loginBar.googleAgreementLink": "《用户协议》",
+    "loginBar.googleError": "Google 登录失败，请稍后重试",
+    "loginBar.googleDisabled": "Google 登录暂未开放",
+    "loginBar.googleTokenInvalid": "Google 登录凭证无效，请重新登录",
+    "loginBar.googleTokenExpired": "Google 登录已过期，请点击按钮重试",
+    "loginBar.googleEmailUnverified": "该 Google 邮箱尚未验证，无法登录",
+    "loginBar.googleDomainNotAllowed": "该 Google 邮箱不在允许的域名内",
+    "loginBar.googleRateLimit": "请求过于频繁，请稍后再试",
+    "loginBar.googleNetwork": "网络异常，请稍后重试",
+    "loginBar.googleServerError": "登录失败，请稍后重试",
+    "loginBar.googleCertsError": "Google 登录验证服务暂时不可用，请稍后重试",
     "toolbar.wechat": "微信",
     "toolbar.wechatAria": "显示微信二维码",
     "toolbar.wechatTitle": "添加微信",
@@ -236,8 +315,8 @@ var I18N = {
 };
 
 var LS_KEY = "appLang";
-var EN_URL = "./i18n/en.json";
-var EN_CACHE_KEY = "i18n_en_v4";
+var EN_URL = "./i18n/en.json?v=11";
+var EN_CACHE_KEY = "i18n_en_v12";
 
 var lang = "zh";
 try {
@@ -302,7 +381,7 @@ function ensureDict(l, done) {
   if (I18N.en) return done("en");
 
   var cached = null;
-  try { cached = localStorage.getItem(EN_CACHE_KEY); } catch (e) { }
+  try { cached = sessionStorage.getItem(EN_CACHE_KEY); } catch (e) { }
   if (cached) {
     try { I18N.en = JSON.parse(cached); } catch (e) { I18N.en = null; }
     if (I18N.en) return done("en");
@@ -312,7 +391,7 @@ function ensureDict(l, done) {
     .then(function (r) { return r.json(); })
     .then(function (data) {
       I18N.en = data;
-      try { localStorage.setItem(EN_CACHE_KEY, JSON.stringify(data)); } catch (e) { }
+      try { sessionStorage.setItem(EN_CACHE_KEY, JSON.stringify(data)); } catch (e) { }
       done("en");
     })
     .catch(function () { done("zh"); });
@@ -344,45 +423,64 @@ document.addEventListener("DOMContentLoaded", function () {
 
   window.firstAgent = webCpu.appConfig.publishInfo.folderName;
 
+  // agent.html 与 skill.html 共用本文件：默认创建哪一种应用，由入口页面决定。
+  // 页面没有显式传 agent / appName 时按此约定补默认值；显式传值时一律以 URL 为准。
+  const PAGE_DEFAULT_APP = {
+    "agent.html": "agentGenerator", // 创建 Agent
+    "skill.html": "appGenerator", // 创建 Skill
+  };
+
+  // 未做页面约定的页面按子域名兜底，未命中统一走 www。
+  const HOST_DEFAULT_APP = {
+    www: "appGenerator",
+    geogbra: "geogebraCase",
+  };
+
+  // 当前页面文件名，忽略末尾斜杠与大小写，例如 "/agent.html" → "agent.html"。
+  function currentPageFile() {
+    let path = location.pathname.replace(/\/+$/, "");
+    return (path.split("/").pop() || "").toLowerCase();
+  }
+
+  // 默认应用名取值顺序：页面约定 > 子域名映射 > www 兜底。
+  function defaultAppName() {
+    let hostFlag = location.host.split(".")[0];
+    return (
+      PAGE_DEFAULT_APP[currentPageFile()] ||
+      HOST_DEFAULT_APP[hostFlag] ||
+      HOST_DEFAULT_APP.www
+    );
+  }
+
   function initTransweb() {
     try {
       aigcInterface.init();
-      let tArray = location.host.split(".");
-      let appFlag = tArray[0];
-      let appMap = {
-        www: {
-          agent: firstAgent,
-          appName: "appGenerator",
-        },
-        geogbra: {
-          agent: firstAgent,
-          appName: "geogebraCase",
-        },
-      };
-      let flag = WebTool.adjustSize([false, false, true]);
-      let defaultApp = appMap[appFlag] || appMap.www || {};
-      let cardName = WebTool.urlQuery(location.href, "layoutCardName");
-      localStorage.setItem("layoutCardName", cardName || "");
-      let root = WebTool.urlQuery(location.href, "root");
+
+      // 各入口共用：URL 显式参数优先；root 模式由调用方完整指定，不补默认值。
+      localStorage.setItem(
+        "layoutCardName",
+        WebTool.urlQuery(location.href, "layoutCardName") || ""
+      );
       window.agent = WebTool.urlQuery(location.href, "agent");
       window.appName = WebTool.urlQuery(location.href, "appName");
-      if (!root) {
-        window.agent = window.agent || defaultApp.agent;
-        window.appName = window.appName || defaultApp.appName;
+      if (!WebTool.urlQuery(location.href, "root")) {
+        window.agent = window.agent || window.firstAgent;
+        window.appName = window.appName || defaultAppName();
       }
 
-      let langMap = {
+      let isMobile = WebTool.adjustSize([false, false, true]);
+
+      // 语言：URL 参数 > 上次选择 > 域名（transweb.ai 为英文站）> 中文
+      let hostLangMap = {
         "transweb.ai": "en",
         "transweb.cn": "zh",
         localhost: "zh",
       };
-
       window.lang =
         WebTool.urlQuery(location.href, "lang") ||
         localStorage.lang ||
-        langMap[location.host] ||
+        hostLangMap[location.host] ||
         "zh";
-
       localStorage.setItem("lang", window.lang);
 
       let adapter = webCpu.initAdapter({
@@ -433,6 +531,8 @@ document.addEventListener("DOMContentLoaded", function () {
           key: "transweb_loginReg",
         };
         app.callback = function (cc, dd, tt) {
+          // 微信登录在 loginDialog 内完成后需要通知调用方（authGuard / 业务动作）
+          dd.task.loginSuccessCallback = callback;
           dd.task.confirmCallback = function (query) {
             let _that = this;
             _that.vueItem.isLogining = true;
@@ -539,7 +639,7 @@ document.addEventListener("DOMContentLoaded", function () {
           style = style || {
             background: "#fff",
             maxWidth: "1000px",
-            width: flag ? "100%" : "90%",
+            width: isMobile ? "100%" : "90%",
             maxHeight: "85%",
             boxShadow: "2px 2px 2px #999",
             borderRadius: "5px",
@@ -570,7 +670,7 @@ document.addEventListener("DOMContentLoaded", function () {
             style.borderRadius = "0px";
           }
 
-          if (flag && params.title !== webCpu.messages[lang]["myModule"]) {
+          if (isMobile && params.title !== webCpu.messages[lang]["myModule"]) {
             tStyle.width = 600;
             tStyle.height =
               (tStyle.width * (document.body.clientHeight - 0)) /
@@ -624,7 +724,10 @@ document.addEventListener("DOMContentLoaded", function () {
                 params.callback(app);
               }
             },
-            type
+            type,
+            params.cache === true
+              ? { cache: true, ttl: params.cacheTtl }
+              : undefined
           );
         },
       };
@@ -938,25 +1041,12 @@ document.addEventListener("DOMContentLoaded", function () {
 
       window.iframeEnable = WebTool.urlQuery(location.href, "iframeEnable");
 
-      if (documentId) {
-        adapter.getDocumentData(
-          {
-            table: "pptItem",
-            key: "documentId",
-            documentId: documentId,
-          },
-          function (tData) {
-            if (!tData.data || !tData.data[0]) {
-              initDocument();
-              return false;
-            }
-            let doc = tData.data[0];
-            let param = {
-              url: doc.document,
-            };
-            adapter.getDocumentItem(
-              {},
-              (str) => {
+      let applyDocument = function (tData, str) {
+        if (!tData || !tData.data || !tData.data[0]) {
+          initDocument();
+          return false;
+        }
+        let doc = tData.data[0];
                 try {
                   let rData = eval(
                     `(${WebTool.extractContentInBrackets(str)})`
@@ -1137,13 +1227,72 @@ document.addEventListener("DOMContentLoaded", function () {
                       },
                     },
                   };
-                  webCpu.updateView(container, pApp);
+                  webCpu.updateView(container, pApp, function () {
+                    // 权限页已显示，先撤掉入口页的加载遮罩，避免挡住登录 / 申请权限操作。
+                    if (
+                      window.__twBootLoader &&
+                      typeof window.__twBootLoader.dismiss === "function"
+                    ) {
+                      window.__twBootLoader.dismiss();
+                    }
+                  });
                 }
+      };
+
+      let loadDocumentFromAdapter = function () {
+        adapter.getDocumentData(
+          {
+            table: "pptItem",
+            key: "documentId",
+            documentId: documentId,
+          },
+          function (tData) {
+            if (!tData || !tData.data || !tData.data[0]) {
+              initDocument();
+              return false;
+            }
+            let doc = tData.data[0];
+            let param = {
+              url: doc.document,
+            };
+            adapter.getDocumentItem(
+              {},
+              (str) => {
+                if (typeof window.__TW_APP_CACHE__ === "function") {
+                  try {
+                    window.__TW_APP_CACHE__(tData, str);
+                  } catch (e) {}
+                }
+                applyDocument(tData, str);
               },
               param
             );
           }
         );
+      };
+
+      if (documentId) {
+        let preload = window.__TW_APP_PRELOAD;
+        let usePreload = preload && String(preload.id) === String(documentId);
+        if (usePreload && preload.cache && preload.cache.meta && preload.cache.doc) {
+          // 独立应用页命中本地缓存：直接渲染，不再等 getDocumentData → document 两次请求。
+          applyDocument(preload.cache.meta, preload.cache.doc);
+        } else if (usePreload && preload.promise) {
+          preload.promise.then(
+            function (res) {
+              if (res && res.meta && res.doc) {
+                applyDocument(res.meta, res.doc);
+              } else {
+                loadDocumentFromAdapter();
+              }
+            },
+            function () {
+              loadDocumentFromAdapter();
+            }
+          );
+        } else {
+          loadDocumentFromAdapter();
+        }
       } else {
         _appData.dsl.data.foldFlag = false;
         initDocument();

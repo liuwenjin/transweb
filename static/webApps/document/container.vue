@@ -2137,8 +2137,8 @@ export default {
       this.$nextTick(() => {
         let elem = this.$refs.contentViewerItem;
         this.initAppItem(app, content);
-        let currentAppParams = localStorage.currentAppParams;
-        localStorage.currentAppParams = "";
+        let currentAppParams = sessionStorage.currentAppParams;
+        sessionStorage.currentAppParams = "";
         if (currentAppParams) {
           try {
             currentAppParams = JSON.parse(currentAppParams);

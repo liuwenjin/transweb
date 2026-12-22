@@ -1,0 +1,11 @@
+{
+  "id": "op_demo_tool_run",
+  "action": "tools.run",
+  "status": "succeeded",
+  "result": {
+    "runId": "run_q4_report"
+  },
+  "createdAt": "2026-12-22T02:59:50Z",
+  "updatedAt": "2026-12-22T03:00:10Z",
+  "completedAt": "2026-12-22T03:00:10Z"
+}

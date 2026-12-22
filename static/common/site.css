@@ -268,7 +268,7 @@ input:focus-visible, textarea:focus-visible, select:focus-visible {
   line-height: 1.4 !important;
 }
 
-.preset-meta, .preset-index, .case-number, .process-number, .faq-index, .social-proof, .hero-presets__desc, .hero-trust, .comparison, .compare-badge, .compare-title, .compare-text, .audience-kicker, .audience-desc, .audience-list li, .audience-link, .deploy-block__caption, .deploy-config__index, .deploy-config__badge, .deploy-config__kicker, .deploy-config__overview, .deploy-config__note, .deploy-activate__hint, .deploy-tips__item, .wf-eyebrow, .wf-hero__meta, .wf-card__category, .wf-card__desc, .wf-card__flow-label, .wf-card__nodes, .wf-card__footer, .wf-card__run, .hub-cat, .hub-cat__count, .hub-meta, .hub-empty p {
+.preset-meta, .preset-index, .case-number, .process-number, .social-proof, .hero-presets__desc, .hero-trust, .comparison, .compare-badge, .compare-title, .compare-text, .audience-kicker, .audience-desc, .audience-list li, .audience-link, .deploy-block__caption, .deploy-config__index, .deploy-config__badge, .deploy-config__kicker, .deploy-config__overview, .deploy-config__note, .deploy-activate__hint, .deploy-tips__item, .wf-eyebrow, .wf-hero__meta, .wf-card__category, .wf-card__desc, .wf-card__flow-label, .wf-card__nodes, .wf-card__footer, .wf-card__run, .hub-cat, .hub-cat__count, .hub-meta, .hub-empty p {
   font-size: 1rem !important;
   letter-spacing: 0 !important;
   line-height: 1.5 !important;
@@ -922,7 +922,7 @@ body {
   line-height: 1.5 !important;
 }
 
-.module-index, .case-number, .process-number, .faq-index, .preset-index, .preset-meta, .social-proof, .deploy-config__index, .deploy-config__badge, .deploy-config__kicker, .deploy-config__overview, .deploy-config__note, .deploy-reference__caption, .deploy-block__caption, .deploy-config__cmd, .deploy-config__cmd code, .copy-hint, .wf-card__hot, .wf-card__category, .wf-card__flow-label, .wf-card__nodes, .wf-card__footer, .wf-card__run, .wf-hero__meta, .hub-meta, .hub-cat__count, #result-count, #clear-filter, .wf-cat {
+.module-index, .case-number, .process-number, .preset-index, .preset-meta, .social-proof, .deploy-config__index, .deploy-config__badge, .deploy-config__kicker, .deploy-config__overview, .deploy-config__note, .deploy-reference__caption, .deploy-block__caption, .deploy-config__cmd, .deploy-config__cmd code, .copy-hint, .wf-card__hot, .wf-card__category, .wf-card__flow-label, .wf-card__nodes, .wf-card__footer, .wf-card__run, .wf-hero__meta, .hub-meta, .hub-cat__count, #result-count, #clear-filter, .wf-cat {
   font-size: 1rem !important;
   line-height: 1.5 !important;
 }
@@ -1835,21 +1835,6 @@ body.hara .nav > a:focus-visible, body.hara .wf-nav > a:focus-visible, body.hara
   box-shadow: none !important;
 }
 
-body.hara .lang-toggle {
-  height: 44px !important;
-  min-height: 44px !important;
-  min-width: 44px;
-  border: 1px solid var(--hara-line-strong) !important;
-  background: var(--hara-surface) !important;
-  color: var(--hara-ink) !important;
-  font-weight: 500 !important;
-}
-
-body.hara .lang-toggle:hover {
-  background: var(--hara-hover) !important;
-  color: var(--hara-ink) !important;
-}
-
 body.hara .menu-toggle, body.hara .wf-menu-btn, body.hara .hub-menu-btn {
   color: var(--hara-ink) !important;
 }
@@ -2013,7 +1998,7 @@ body.hara .compare-side:first-child {
 
 /* 序号是区块的信息层级之一（01 / DEFINE），不能只当装饰；
    原 tertiary 在纸白上的对比度只有 2.5:1，小字号几乎看不清 */
-body.hara .preset-index, body.hara .case-number, body.hara .module-index, body.hara .faq-index {
+body.hara .preset-index, body.hara .case-number, body.hara .module-index {
   color: var(--hara-secondary) !important;
 }
 
@@ -3491,9 +3476,8 @@ html:root body.hara .govuk-footer__copy a:hover {
    8. 响应式：页眉 / 页脚
    -------------------------------------------------------------------------- */
 @media (max-width: 900px) {
-  html:root body.hara .header,
-  html:root body.hara .hub-header,
-  html:root body.hara .wf-header {
+  /* 首页移动端页眉 56px；广场 / 工作流页的 64px 由 hub.css / workflow.css 各自声明 */
+  html:root body.hara .header {
     height: 56px !important;
     min-height: 56px !important;
   }
@@ -3502,8 +3486,11 @@ html:root body.hara .govuk-footer__copy a:hover {
   html:root body.hara .hub-header__inner,
   html:root body.hara .wf-header__inner {
     width: calc(100% - 32px) !important;
-    height: 56px !important;
     gap: 12px;
+  }
+
+  html:root body.hara .header-inner {
+    height: 56px !important;
   }
 
   html:root body.hara .logo-name,

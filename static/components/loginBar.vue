@@ -9,6 +9,7 @@
       round
       >{{ t("regLogin") }}</el-button
     >
+
     <slot v-if="logined && userData.folderName">
       <el-popover
         placement="bottom-end"
@@ -34,7 +35,6 @@
             ></i>
             <span v-else class="avatarItem">
               <el-avatar
-                style="vertical-align: middle; margin-top: -3px;"
                 :size="20"
                 :alt="userData.name || t('anonymous')"
                 :src="userData.image || 'https://transweb.cn/assets/logo.png'"
@@ -56,7 +56,7 @@
                     p-id="6252"
                   ></path>
                 </svg>
-                <span v-html="pointsValue"></span>
+                <span class="pointsValueText" v-html="pointsValue"></span>
               </span>
             </span>
           </el-button>
@@ -81,6 +81,8 @@
                     :loading="d.loading"
                     :disabled="d.loading"
                     @click="handleClickMenu(d)"
+                    @mouseenter="prefetchMenu(d)"
+                    @touchstart.passive="prefetchMenu(d)"
                   >
                     <span class="login-menu-label">{{ menuLabel(d) }}</span>
                   </el-button>
@@ -482,6 +484,10 @@ export default {
     window.addEventListener("applangchange", this.onLangChange);
     window.addEventListener("resize", this.updatePopoverWidth);
     window.addEventListener("resize", this.updatePopoverTop);
+    // 移动端地址栏收起/唤起只改 visualViewport，不会触发 window resize
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", this.updatePopoverTop);
+    }
     if (typeof this.switchRoleData === "function") {
       this.switchRoleData();
     }
@@ -494,6 +500,12 @@ export default {
     window.removeEventListener("applangchange", this.onLangChange);
     window.removeEventListener("resize", this.updatePopoverWidth);
     window.removeEventListener("resize", this.updatePopoverTop);
+    if (window.visualViewport) {
+      window.visualViewport.removeEventListener(
+        "resize",
+        this.updatePopoverTop
+      );
+    }
     // 明文 Key 只在内存中短暂保留，组件卸载时立即清空
     this.apiKeyPlainMap = {};
   },
@@ -565,40 +577,203 @@ export default {
       this.$nextTick(() => {
         this.updatePopoverTop();
       });
+      // 用户打开浮窗时大概率会点历史记录；提前预热（节流，不改变任何点击逻辑）。
+      this.prefetchHistory();
     },
-    // 根据触发按钮的右边缘位置计算浮窗宽度：
-    // 浮窗为 bottom-end（右对齐），宽度 = min(460, 触发按钮右边缘 - 左边距)。
-    // 移动端保证最小宽度 360px，同时尽量宽且不越过左侧边界。
-    // 移动端浮窗紧贴触发按钮下沿；用 body 的实际缩放比例换算成 CSS 坐标，
-    // 避免 adjustStyle 缩放后浮窗与按钮之间出现空隙。
+    prefetchHistory() {
+      const list = this.loginedMenu || [];
+      // 优先用菜单自带的 prefetch（aigcPlugin / agent.vue 注入）；
+      // 生成应用自带的 appMap 菜单没有 prefetch，这里按 label 兜底识别历史记录。
+      let item = list.find((d) => d && typeof d.prefetch === "function");
+      let documentId = (this._parent && this._parent.documentId) || "";
+      if (!item) {
+        item = list.find((d) => this.isHistoryMenuItem(d));
+        if (!item) return;
+        documentId = this.resolveHistoryDocumentId();
+      }
+      const key = documentId || "";
+      const now = Date.now();
+      if (this._historyPrefetchKey === key && now - (this._historyPrefetchAt || 0) < 30000) {
+        return;
+      }
+      this._historyPrefetchKey = key;
+      this._historyPrefetchAt = now;
+      if (typeof item.prefetch === "function") {
+        this.prefetchMenu(item);
+      } else {
+        this.prefetchHistoryFallback(documentId);
+      }
+    },
+    isHistoryMenuItem(d) {
+      if (!d) return false;
+      if (d.labelKey === "historyRecord") return true;
+      try {
+        return this.menuKeyForLabel(d.label) === "historyRecord";
+      } catch (e) {
+        return false;
+      }
+    },
+    resolveHistoryDocumentId() {
+      let id = (this._parent && this._parent.documentId) || "";
+      if (!id && window.webCpu && webCpu.currentVueItem && webCpu.currentVueItem.query) {
+        id = webCpu.currentVueItem.query.documentId || "";
+      }
+      if (!id && typeof WebTool !== "undefined" && WebTool.urlQuery) {
+        id = WebTool.urlQuery(location.href, "id") || "";
+      }
+      return id;
+    },
+    prefetchHistoryFallback(documentId) {
+      try {
+        if (window.webCpu && webCpu.appConfig && webCpu.appConfig.aigcHistory) {
+          webCpu.getDocumentApp(
+            webCpu.appConfig.aigcHistory,
+            null,
+            undefined,
+            { cache: true, ttl: 60000 }
+          );
+        }
+      } catch (e) {
+        console.warn("history app prefetch failed:", e);
+      }
+      try {
+        if (typeof aigcInterface !== "undefined" && aigcInterface.prefetchHistoryList) {
+          aigcInterface.prefetchHistoryList(documentId);
+        }
+      } catch (e) {
+        console.warn("history list prefetch failed:", e);
+      }
+    },
+    // 移动端浮窗的定位基准（只用 CSS 变量传递，样式在 <style> 里）。
+    // index / 广场 / 工作流页会用 WebTool.adjustStyle 把 body 缩放到
+    // 480~530px 画布，此时 popper 内的 CSS 坐标 ≠ 视觉像素：
+    //   - 页眉下沿、右缘锚点、视口高度都要除以缩放比换算成画布坐标；
+    //   - max-height 不能直接混用 100vh，否则短屏会被压扁/溢出。
+    // 浮窗宽度 = body 宽度 - 40px，由这里写成 --login-panel-width 像素值；
+    // 同时算出右缘锚点（登录 / 用户切换按钮）、左侧安全留白与最大高度，
+    // 保证窄屏（如 320px）浮窗不越过左右边界或底部。
     updatePopoverTop() {
       const el = this.$el;
       if (!el || !el.closest) return;
-      const header = el.closest("header");
-      if (!header) return;
 
-      const trigger =
-        header.querySelector(".lang-toggle") ||
-        el.querySelector(".user-trigger-btn") ||
-        el.querySelector(".login-main-btn");
       const body = document.body;
       const bodyRect = body.getBoundingClientRect();
-      const scale = body.offsetWidth
-        ? bodyRect.width / body.offsetWidth
-        : 1;
+      const bodyTransform = getComputedStyle(body).transform;
+      // body 被 adjustStyle 缩放时，fixed 的包含块是 body 而非视口
+      const isScaled = !!bodyTransform && bodyTransform !== "none";
+      const rawScale =
+        isScaled && body.offsetWidth
+          ? bodyRect.width / body.offsetWidth
+          : 1;
+      const scale = rawScale > 0 ? rawScale : 1;
+      const viewportWidth =
+        document.documentElement.clientWidth ||
+        window.innerWidth ||
+        0;
 
-      let top = header.offsetHeight;
-      if (trigger) {
-        const rect = trigger.getBoundingClientRect();
-        top = (rect.bottom - bodyRect.top) / (scale || 1);
+      // 优先从页眉下沿展开；生成器模板（如 wizard-navbar）没有 <header>，
+      // 退回登录区所在容器下沿。容器已滚出视口时再退回按钮下沿。
+      const header = el.closest("header");
+      const trigger =
+        el.querySelector(".user-trigger-btn") ||
+        el.querySelector(".login-main-btn") ||
+        (header && header.querySelector(".lang-toggle"));
+      const anchor =
+        header ||
+        el.closest(
+          ".navbar-account, .header-right, .hub-actions, .wf-header__actions, .topOptionArea"
+        ) ||
+        el;
+      let topVisual = anchor.getBoundingClientRect().bottom;
+      if (!(topVisual > bodyRect.top)) {
+        const rect = trigger && trigger.getBoundingClientRect();
+        if (rect && rect.height > 0) {
+          topVisual = rect.bottom;
+        } else {
+          topVisual =
+            bodyRect.top + (anchor.offsetHeight || 56) * scale;
+        }
       }
 
-      const value = Math.round(top) + "px";
-      el.style.setProperty("--login-panel-top", value);
-      // Popover 可能被 Element 渲染到 body 下，变量写到根节点才能被继承
-      document.documentElement.style.setProperty("--login-panel-top", value);
-    },
+      // 移动端右缘锚点：登录 / 用户切换按钮（.user-trigger-btn）。
+      // 找不到时退回页眉最右侧的菜单按钮 / 右侧操作组。
+      const actionGroup = el.closest(
+        ".header-right, .hub-actions, .wf-header__actions, .navbar-actions, .topOptionArea"
+      );
+      const menuToggle =
+        actionGroup &&
+        actionGroup.querySelector(
+          ".menu-toggle, .hub-menu-btn, .wf-menu-btn"
+        );
+      const rightAnchor = trigger || menuToggle || actionGroup || anchor || el;
+      const rightRect = rightAnchor.getBoundingClientRect();
+      let rightOffset = 0;
+      if (rightRect && rightRect.width > 0 && rightRect.right > 0) {
+        rightOffset = isScaled
+          ? (bodyRect.right - rightRect.right) / scale
+          : viewportWidth - rightRect.right;
+      }
+      rightOffset = Math.max(0, Math.round(rightOffset));
 
+
+      // 缩放时换算到画布坐标；未缩放时 top 直接对视口取值
+      const top = Math.max(
+        0,
+        Math.round(
+          isScaled ? (topVisual - bodyRect.top) / scale : topVisual
+        )
+      );
+      const viewportHeight =
+        (window.visualViewport && window.visualViewport.height) ||
+        window.innerHeight ||
+        document.documentElement.clientHeight ||
+        0;
+      // 12px 视觉留白换算到画布坐标；320px 屏上约 20px，避免贴边。
+      const gutter = isScaled
+        ? Math.max(8, Math.min(24, Math.round(12 / scale)))
+        : 12;
+
+      // 浮窗宽度 = body 宽度 - 40px。用 JS 写入像素值而不是只用
+      // calc(100% - 40px)：部分 WebView 在 fixed + body transform 下
+      // 会把 100% 解析成视口/初始包含块，导致宽度不对。
+      // 右缘与登录按钮对齐后，剩余空间不足时收窄宽度，左侧至少留 gutter。
+      const bodyWidth = Math.round(body.clientWidth || body.offsetWidth || 0);
+      let panelWidth = 0;
+      if (bodyWidth > 0) {
+        const desiredWidth = bodyWidth - 40;
+        const availableWidth = bodyWidth - rightOffset - gutter;
+        panelWidth = Math.max(
+          0,
+          Math.min(desiredWidth, availableWidth)
+        );
+      }
+      const availableHeight = viewportHeight / scale;
+      const maxHeight = viewportHeight
+        ? Math.max(200, Math.floor(availableHeight - top - 12))
+        : 0;
+
+      const vars = {
+        "--login-panel-top": top + "px",
+        "--login-panel-right": rightOffset + "px",
+        "--login-panel-gutter": gutter + "px",
+      };
+      if (panelWidth) {
+        vars["--login-panel-width"] = panelWidth + "px";
+      }
+      if (maxHeight) {
+        vars["--login-panel-max-height"] = maxHeight + "px";
+      }
+
+      const root = document.documentElement;
+      Object.keys(vars).forEach((key) => {
+        el.style.setProperty(key, vars[key]);
+        // 组件容器 / 根节点都写一份，避免 popper 被移动后丢变量
+        root.style.setProperty(key, vars[key]);
+      });
+    },
+    // 桌面端浮窗宽度兜底：浮窗为 bottom-end（右对齐），
+    // 宽度 = min(460, 触发按钮右边缘 - 左边距)；移动端由 CSS 的
+    // left/right 决定实际宽度，这里的值只作为 popper 的初始内联宽度。
     updatePopoverWidth() {
       const maxWidth = 460;
       const margin = 12;
@@ -1333,6 +1508,17 @@ export default {
         })
         .catch(() => {});
     },
+    // 只做预热，不改变点击行为；没有 prefetch 的菜单项（如其他页面注入的菜单）会被忽略。
+    prefetchMenu(d) {
+      if (!d || typeof d.prefetch !== "function") return;
+      try {
+        // 与 handleClickMenu 使用同一个 documentId，保证预取和点击后的查询条件一致。
+        if (this._parent) d.documentId = this._parent.documentId;
+        d.prefetch(d);
+      } catch (e) {
+        console.warn("menu prefetch failed:", e);
+      }
+    },
     handleClickMenu(d) {
       let callback = d.callback || d.action;
       d.loading = true;
@@ -1426,9 +1612,12 @@ export default {
   border-color: var(--os-red-dark);
 }
 
+/* 触发按钮：整槽铺满，左右内边距由按钮自己持有。
+   槽位偏窄时（如微课顶栏的 112px），头像与积分共用一行，
+   积分文字收窄打省略号，绝不能反过来挤掉左右 padding。 */
 .user-trigger-btn.el-button {
-  width: calc(100% - 10px);
-  min-width: 40px;
+  width: 100%;
+  min-width: 0;
   height: 40px;
   padding: 0 10px;
   border: 1px solid var(--os-line);
@@ -1439,6 +1628,7 @@ export default {
   font-size: 13px;
   font-weight: 500;
   box-shadow: none;
+  overflow: hidden;
   transition: background-color 0.25s var(--os-ease),
     border-color 0.25s var(--os-ease), color 0.25s var(--os-ease);
 }
@@ -1456,14 +1646,17 @@ export default {
 }
 
 /* 触发按钮内所有元素共用一条垂直中线：
-   头像、积分图标、数字与单位都按中心对齐，避免小头像被基线抬高 */
+   头像、积分图标、数字与单位都按中心对齐，避免小头像被基线抬高。
+   整行宽度收在按钮内容盒内，超长积分交给 .pointsValueText 省略。 */
 .avatarItem {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  height: 20px;
+  width: 100%;
   min-width: 0;
+  height: 20px;
+  overflow: hidden;
   line-height: 1;
 }
 
@@ -1485,8 +1678,11 @@ export default {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  flex: 0 1 auto;
+  min-width: 0;
   height: 20px;
   margin-left: 0;
+  overflow: hidden;
   color: var(--os-gray);
   font-family: var(--os-mono);
   font-size: 11px;
@@ -1494,6 +1690,16 @@ export default {
   line-height: 1;
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
+}
+
+/* 数值本身是唯一可收缩的部分：槽位够宽完整显示，
+   不够宽时在内容盒内省略，左右 10px 内边距始终保留。 */
+.pointsValueText {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .pointsValueTips .icon {
@@ -1562,10 +1768,18 @@ export default {
   text-align: left;
 }
 
-/* 头像 + 菜单网格 */
+/* 头像 + 菜单网格
+   两行菜单的行高与间距在这里定义一次，头像按「两行 + 间距」取正方形尺寸，
+   上下边缘自然与菜单对齐；这里不写 align-items，.personalInfoItem 的 center
+   会覆盖同权重的 flex-start，等高的头像正好与两行菜单齐平。 */
 .avaterEdit {
+  --login-menu-row: 36px;
+  --login-menu-gap: 8px;
+  --login-avatar-size: calc(
+    var(--login-menu-row) * 2 + var(--login-menu-gap)
+  );
+
   display: flex;
-  align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
   padding: 0 0 18px;
@@ -1574,11 +1788,14 @@ export default {
 
 .avatarContainer {
   position: relative;
-  display: inline-block;
+  display: flex;
   flex: 0 0 auto;
 }
 
+/* 正方形头像：边长 = 两行菜单（桌面 80px / 移动端 86px） */
 .user-large-avatar.el-avatar {
+  width: var(--login-avatar-size);
+  height: var(--login-avatar-size);
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--os-line);
@@ -1607,7 +1824,7 @@ export default {
   display: grid;
   flex: 1 1 auto;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: var(--login-menu-gap);
   min-width: 0;
   margin: 0 0 0 16px;
   float: none;
@@ -1620,7 +1837,7 @@ export default {
 
 .actionGridBtn.el-button {
   width: 100%;
-  height: 36px;
+  height: var(--login-menu-row);
   margin: 0;
   padding: 0 10px;
   overflow: hidden;
@@ -1673,14 +1890,16 @@ export default {
 }
 
 .itemLabel {
-  flex: 0 0 88px;
+  flex: 0 1 88px;
   min-width: 0;
+  overflow: hidden;
   color: var(--os-gray);
   font-family: var(--os-mono);
   font-size: 10.5px;
   font-weight: 400;
   letter-spacing: 0.14em;
   line-height: 1.4;
+  text-overflow: ellipsis;
   text-transform: uppercase;
   white-space: nowrap;
 }
@@ -1710,6 +1929,9 @@ export default {
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.01em;
   line-height: 1.2;
+  /* 宋体数字的字面在行盒里偏下：按字号做光学上移，
+     让数值与同一行的标签、操作按钮共用一条视觉中线 */
+  transform: translateY(-0.07em);
 }
 
 .pointsValue.primaryValue {
@@ -2052,37 +2274,134 @@ export default {
 }
 
 /* ==========================================================================
-   移动端：内容更紧凑，仍保持一行两个入口
+   动效敏感用户降级
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .loginContentArea *,
+  .loginContentArea *::before,
+  .loginContentArea *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================================
+   ON STAFF · 浮窗外壳
+   --------------------------------------------------------------------------
+   webCpu.renderHTML 只提取组件里第一个 <style> 块，并统一加上
+   div[transweb-id="…"] 前缀；写在后面的第二个 <style> 会被整块丢弃。
+   所以外壳 / 移动端定位规则必须和组件样式放在同一个块里，
+   再配合 <el-popover :teleported="false"> 让 popper 留在组件容器内，
+   前缀选择器才能命中它。不要改回独立 <style> 块或 teleport。
+   ========================================================================== */
+.saas-premium-popover.el-popper {
+  box-sizing: border-box !important;
+  width: min(440px, calc(100vw - 30px)) !important;
+  max-width: calc(100vw - 30px) !important;
+  max-height: min(720px, calc(100vh - var(--login-panel-top, 72px) - 24px)) !important;
+  max-height: min(720px, calc(100dvh - var(--login-panel-top, 72px) - 24px)) !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior: contain;
+  border: 1px solid #ded7c7 !important;
+  border-top: 2px solid #c33a1e !important;
+  border-radius: 0 !important;
+  background: #fcfaf3 !important;
+  color: #191817 !important;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial,
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
+  font-size: 13px !important;
+  line-height: 1.5 !important;
+  box-shadow: 0 18px 40px rgba(27, 27, 25, 0.09) !important;
+  scrollbar-width: thin;
+  scrollbar-color: #ded7c7 transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.saas-premium-popover.el-popper::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.saas-premium-popover.el-popper::-webkit-scrollbar-thumb {
+  background: #ded7c7;
+}
+
+.saas-premium-popover.el-popper::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ==========================================================================
+   移动端：浮窗 + 内容
+   --------------------------------------------------------------------------
+   1) 外壳：脱离 popper 的绝对定位，作为贴着页眉下沿的纸片浮层。
+      宽度 = body 宽度 - 40px（--login-panel-width，由 JS 写入），
+      右缘对齐登录 / 用户切换按钮（.user-trigger-btn）；画布被 adjustStyle 缩放时，
+      --login-panel-top / --login-panel-right / --login-panel-gutter /
+      --login-panel-max-height 已由 updatePopoverTop 换算成画布坐标，
+      320px 窄屏也不会越过左右边界或底部。
+   2) 内容：触控目标不小于 40px（菜单/主操作），次操作 32px；
+      标签允许省略号，长英文（CREDIT BALANCE）不会压到数值。
+   注意：webCpu 的 css2json 对同名 @media 只保留最后一块（位置仍是首次
+   出现处），所以所有 640px 移动端规则必须写在同一个块里，不要拆成多块。
+   若把 popper teleport 出组件，外壳选择器与 div[transweb-id] 前缀都会失效。
    ========================================================================== */
 @media (max-width: 640px) {
+  .loginContentArea .saas-premium-popover.el-popper {
+    position: fixed !important;
+    top: var(--login-panel-top, 56px) !important;
+    /* 右缘对齐 .user-trigger-btn，宽度 = body 宽度 - 40px */
+    right: var(--login-panel-right, var(--login-panel-gutter, 12px)) !important;
+    left: auto !important;
+    bottom: auto !important;
+    /* 宽度由 updatePopoverTop 按 body 宽度算好并写入，避免部分 WebView
+       在 fixed + transform 下解析 100% 异常；calc 仅作 JS 未执行时兜底。
+       宽度已按“body - 40px”与“按钮右对齐后剩余空间”取小值，不再用
+       百分比 max-width，避免再次踩到 100% 解析问题。 */
+    width: var(--login-panel-width, calc(100% - 40px)) !important;
+    max-width: none !important;
+    min-width: 0 !important;
+    max-height: var(--login-panel-max-height, calc(100dvh - var(--login-panel-top, 56px) - 12px)) !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 1px solid #ded7c7 !important;
+    border-top: 2px solid #c33a1e !important;
+    border-radius: 0 !important;
+    box-shadow: 0 12px 28px rgba(27, 27, 25, 0.12) !important;
+    transform: none !important;
+  }
+
   .mySpaceInfo {
-    padding: 16px 16px 12px;
+    padding: 16px 14px 10px;
   }
 
   .avaterEdit {
-    gap: 14px;
+    --login-menu-row: 40px;
+    --login-menu-gap: 6px;
+    gap: 12px;
     padding-bottom: 14px;
   }
 
   .menuItemList {
-    gap: 6px;
-    margin-left: 12px;
+    margin-left: 10px;
   }
 
   .actionGridBtn.el-button {
-    height: 34px;
-    padding: 0 6px;
+    padding: 0 8px;
     font-size: 12px;
   }
 
   .personalInfoItem {
-    padding: 10px 0;
+    gap: 8px;
+    padding: 11px 0;
   }
 
   .itemLabel {
-    flex-basis: 72px;
+    flex-basis: 96px;
     font-size: 10px;
-    letter-spacing: 0.1em;
+    letter-spacing: 0.08em;
   }
 
   .itemContent {
@@ -2099,7 +2418,8 @@ export default {
 
   .subtleBtn.el-button,
   .primaryGradientBtn.el-button {
-    padding: 0 9px;
+    height: 32px;
+    padding: 0 10px;
   }
 
   .apiKeyPanel {
@@ -2108,82 +2428,16 @@ export default {
 
   .apiKeyField input,
   .apiKeyAddBtn.el-button {
-    height: 30px;
+    height: 34px;
   }
-}
 
-/* ==========================================================================
-   动效敏感用户降级
-   ========================================================================== */
-@media (prefers-reduced-motion: reduce) {
-  .loginContentArea *,
-  .loginContentArea *::before,
-  .loginContentArea *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
+  .apiKeyList {
+    max-height: 180px;
   }
-}
-</style>
 
-<style>
-/* ==========================================================================
-   ON STAFF · 浮窗外壳
-   Element 可能把 popper 渲染到 body 下，外壳与移动端定位用非 scoped 规则，
-   保证不依赖组件的 data-v 作用域；类名只属于登录组件。
-   ========================================================================== */
-.saas-premium-popover.el-popper {
-  box-sizing: border-box !important;
-  width: min(440px, calc(100vw - 30px)) !important;
-  max-width: calc(100vw - 30px) !important;
-  max-height: min(720px, calc(100vh - var(--login-panel-top, 72px) - 24px)) !important;
-  padding: 0 !important;
-  overflow-x: hidden !important;
-  overflow-y: auto !important;
-  border: 1px solid #ded7c7 !important;
-  border-top: 2px solid #c33a1e !important;
-  border-radius: 0 !important;
-  background: #fcfaf3 !important;
-  color: #191817 !important;
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial,
-    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif !important;
-  font-size: 13px !important;
-  line-height: 1.5 !important;
-  box-shadow: 0 18px 40px rgba(27, 27, 25, 0.09) !important;
-  scrollbar-width: thin;
-  scrollbar-color: #ded7c7 transparent;
-}
-
-.saas-premium-popover.el-popper::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-.saas-premium-popover.el-popper::-webkit-scrollbar-thumb {
-  background: #ded7c7;
-}
-
-.saas-premium-popover.el-popper::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* 移动端：紧贴触发按钮下沿，左右各留 12px，高度用完剩余视口 */
-@media (max-width: 640px) {
-  .saas-premium-popover.el-popper {
-    position: fixed !important;
-    top: var(--login-panel-top, 56px) !important;
-    right: 12px !important;
-    left: 12px !important;
-    width: auto !important;
-    max-width: none !important;
-    min-width: 0 !important;
-    max-height: calc(100vh - var(--login-panel-top, 56px) - 12px) !important;
-    max-height: calc(100dvh - var(--login-panel-top, 56px) - 12px) !important;
-    margin: 0 !important;
-    padding: 0 !important;
-    border: 1px solid #ded7c7 !important;
-    border-top: 2px solid #c33a1e !important;
-    border-radius: 0 !important;
-    transform: none !important;
+  .exitLogined {
+    padding-top: 12px;
   }
+
 }
 </style>

@@ -191,35 +191,35 @@ return {
   letter-spacing: 0.04em;
 }
 
-:deep(.el-button--primary) {
+.el-button--primary {
   background: #1a1a1e !important;
   border-color: #1a1a1e !important;
   border-radius: 3px !important;
   transition: transform 0.3s cubic-bezier(0.2, 0.7, 0.2, 1),
     box-shadow 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-:deep(.el-button--primary):hover {
+.el-button--primary:hover {
   transform: translateY(-1px);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
 }
-:deep(.el-input__wrapper) {
+.el-input__wrapper {
   border-radius: 4px !important;
   border: 1px solid #e7e7eb !important;
   transition: border-color 0.3s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
-:deep(.el-input__wrapper):hover {
+.el-input__wrapper:hover {
   border-color: #c9c9cf !important;
 }
-:deep(.el-input__wrapper.is-focus) {
+.el-input__wrapper.is-focus {
   border-color: #1a1a1e !important;
 }
-:deep(.el-table th) {
+.el-table th {
   background: rgba(250, 250, 252, 0.5) !important;
   color: #6e6e73 !important;
   font-weight: 500 !important;
 }
-:deep(.el-pagination.is-background .el-pager li.is-active),
-:deep(.el-pagination .el-pager li.active) {
+.el-pagination.is-background .el-pager li.is-active,
+.el-pagination .el-pager li.active {
   background: #1a1a1e !important;
   border-radius: 8px !important;
   color: #fafafc !important;

@@ -66,6 +66,15 @@
     delete config.css.tailwind;
   }
 
+  /* 独立贺卡页只渲染 ElementVueItem；Bootstrap / 图标 / animate / jsMind
+     在这个页面完全用不到，跳过可少下载约 670KB。 */
+  if (window.__ML_CARD_LITE__) {
+    delete config.css.bootstrap;
+    delete config.css.bootstrapIcons;
+    delete config.css.animation;
+    delete config.css.jsMind;
+  }
+
   webCpu.regComponent("CardItem", config, function (container, data, task) {
     // console.log("debuglog", task.template, task.url, container.parentNode);
     if (!data.title) {

@@ -1,5 +1,4 @@
 <template>
-  <!-- 主容器：严格锁定 100vh，隐藏外层所有溢出 -->
   <div class="agentCreatorRoot appleRoot" data-edit-id="1">
     <div class="appleShell" data-edit-id="72">
       <!-- 1. 状态提示框（跨状态复用） -->
@@ -38,6 +37,7 @@
                 class="appleDropzone"
                 :class="{
                   'appleDropzone--active': !!selectedDoc,
+                  'appleDropzone--invalid': !!selectedDoc && !!docIssue,
                   'appleDropzone--dragging': dragDepth > 0,
                 }"
                 role="button"
@@ -92,6 +92,14 @@
                   <p class="appleDropzone__hint" data-edit-id="21">
                     {{ t("drop.hint") }}
                   </p>
+                  <p class="appleDropzone__limits" data-edit-id="122">
+                    {{
+                      t("drop.limitsInline", {
+                        size: formatSize(limits.fileBytes),
+                        chars: formatNumber(limits.maxDocChars),
+                      })
+                    }}
+                  </p>
                 </div>
 
                 <div v-else class="appleDropzone__file" data-edit-id="22">
@@ -107,8 +115,61 @@
                       ({{ formatSize(selectedDoc.size) }})
                     </span>
                   </div>
+
+                  <!--
+                    上传结果：成功只确认「已上传 + 文件信息」，
+                    不预报任何进度，生成必须由用户点击下方按钮触发。
+                  -->
+                  <div
+                    class="appleUploadState"
+                    :class="{ 'appleUploadState--error': !!docIssue }"
+                    :role="docIssue ? 'alert' : 'status'"
+                    :aria-live="docIssue ? 'assertive' : 'polite'"
+                    data-edit-id="128"
+                  >
+                    <i
+                      class="appleUploadState__icon"
+                      :class="
+                        docIssue ? 'el-icon-warning' : 'el-icon-circle-check'
+                      "
+                      data-edit-id="129"
+                    ></i>
+                    <span class="appleUploadState__text" data-edit-id="130">
+                      {{ docIssue ? docIssueMessage : t("drop.uploaded") }}
+                    </span>
+                  </div>
+
+                  <p class="appleDocInfo" data-edit-id="131">
+                    <span data-edit-id="132">{{
+                      t("drop.fileSize", {
+                        size: formatSize(selectedDoc.size),
+                      })
+                    }}</span>
+                    <span class="appleDocInfo__sep" aria-hidden="true">·</span>
+                    <span data-edit-id="133">{{
+                      t("drop.textChars", {
+                        chars: formatNumber(selectedDoc.chars),
+                      })
+                    }}</span>
+                  </p>
+
                   <p class="appleDropzone__hint" data-edit-id="27">
                     {{ t("drop.repick") }}
+                  </p>
+
+                  <p
+                    v-if="!docIssue"
+                    class="appleDropzone__hint appleDropzone__hint--next"
+                    data-edit-id="134"
+                  >
+                    {{ t("drop.uploadedHint") }}
+                  </p>
+                  <p
+                    v-else
+                    class="appleDropzone__hint appleDropzone__hint--fix"
+                    data-edit-id="135"
+                  >
+                    {{ t("drop.fixHint") }}
                   </p>
                 </div>
               </div>
@@ -118,7 +179,7 @@
                 ref="fileInput"
                 type="file"
                 class="appleHiddenInput"
-                accept=".md,.txt,.pdf,.doc,.docx"
+                accept=".md,.txt,.pdf,.docx"
                 @change="handleFileChange"
                 data-edit-id="28"
               />
@@ -128,12 +189,13 @@
             <el-button
               type="primary"
               class="appleBtn appleBtn--primary appleBtn--block"
-              :disabled="!selectedDoc || parsingFile"
+              :disabled="!canGenerate"
+              :title="canGenerate ? '' : docIssueMessage || t('status.needDoc')"
               @click="handleCreate"
               data-edit-id="29"
             >
               <i class="el-icon-magic-stick" data-edit-id="30"></i>
-              {{ t("cta.generate") }}
+              {{ ctaLabel }}
             </el-button>
 
             <p class="appleTrustNote" data-edit-id="115">
@@ -197,22 +259,37 @@
               class="appleCard__intro appleCard__intro--center"
               data-edit-id="42"
             >
-              <div class="appleBadge appleBadge--success" data-edit-id="43">
-                <svg
-                  class="appleBadge__check"
-                  viewBox="0 0 24 24"
-                  aria-hidden="true"
-                  focusable="false"
-                  data-edit-id="44"
+              <div class="appleResultHead" data-edit-id="137">
+                <div class="appleBadge appleBadge--success" data-edit-id="43">
+                  <svg
+                    class="appleBadge__check"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                    focusable="false"
+                    data-edit-id="44"
+                  >
+                    <path
+                      d="M5 12.4 10.2 17.6 19 7.2"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.4"
+                      stroke-linecap="square"
+                    />
+                  </svg>
+                </div>
+                <button
+                  type="button"
+                  class="appleBackBtn"
+                  @click="handleBack"
+                  data-edit-id="69"
                 >
-                  <path
-                    d="M5 12.4 10.2 17.6 19 7.2"
-                    fill="none"
-                    stroke="currentColor"
-                    stroke-width="2.4"
-                    stroke-linecap="square"
-                  />
-                </svg>
+                  <i
+                    class="el-icon-refresh-left"
+                    aria-hidden="true"
+                    data-edit-id="70"
+                  ></i>
+                  <span>{{ t("result.back") }}</span>
+                </button>
               </div>
               <h2 class="appleTitle appleTitle--sm" data-edit-id="45">
                 {{ agentName || t("result.created") }}
@@ -364,7 +441,7 @@
             <!-- 底部操作 -->
             <div class="appleBtnRow appleBtnRow--footer" data-edit-id="64">
               <el-button
-                class="appleBtn appleBtn--secondary"
+                class="appleBtn appleBtn--secondary appleQrDownloadBtn"
                 :disabled="!qrCodeDataUrl"
                 @click="handleDownloadQrCode"
                 data-edit-id="65"
@@ -380,15 +457,6 @@
               >
                 <i class="el-icon-download" data-edit-id="68"></i>
                 {{ t("result.downloadPage") }}
-              </el-button>
-              <el-button
-                type="primary"
-                class="appleBtn appleBtn--primary"
-                @click="handleBack"
-                data-edit-id="69"
-              >
-                <i class="el-icon-refresh-left" data-edit-id="70"></i>
-                {{ t("result.back") }}
               </el-button>
             </div>
           </div>
@@ -407,17 +475,45 @@ export default {
       step: "init",
       // 当前语言：zh / en（由父页面 creator.html 通过 window.__APP_LANG__ 与 applangchange 事件驱动）
       lang: "zh",
+      // 上传约束：最终以「文件大小」和「正文字符数」两个具体数值限定。
+      // 文件大小 20MB 是浏览器本地解析上限（FileReader / pdf.js / mammoth），
+      // 文件不会整份上传，因此这不是 HTTP 上传限制。
+      // 正文 100,000 字符：128K 上下文预留提示词/输出后约 104K tokens，
+      // 按最保守的 1 token/字符折算并向下取整；10 万字符经 URL 编码后
+      // 最坏约 900KB，低于服务端 3MB 请求上限，requestBytes 仅作防御性兜底。
+      UPLOAD_LIMITS: {
+        // 浏览器本地解析的文件大小上限（不代表 HTTP 上传限制）
+        fileBytes: 20 * 1024 * 1024,
+        // 最终对用户生效的正文长度上限：按字符数计算
+        maxDocChars: 100000,
+        // 服务端 express.json / express.urlencoded 的真实上限，仅作防御性兜底
+        requestBytes: 3 * 1024 * 1024,
+        requestHeadroomBytes: 8 * 1024,
+      },
       COPY: {
         zh: {
           "drop.click": "点击选择文档",
           "drop.or": "或将文件拖拽到此处",
-          "drop.hint": "支持 .md / .txt / .pdf / .doc / .docx，单个文件不超过 20MB",
+          "drop.hint":
+            "支持 .md / .txt / .pdf / .docx",
           "drop.repick": "点击可重新选择文档",
           "drop.parsing": "正在解析文档…",
           "drop.parsingHint": "正在读取并解析文档内容，请稍候…",
-          "drop.ariaEmpty": "选择或拖拽文档到此处",
-          "drop.ariaSelected": "已选择文档：{name}，点击重新选择",
+          "drop.ariaEmpty":
+            "选择或拖拽文档到此处；支持 md、txt、pdf、docx，单个文件 ≤ {size}，正文 ≤ {chars} 字符",
+          "drop.ariaSelected":
+            "上传成功：{name}，正文 {chars} 字符，点击可重新选择",
+          "drop.limitsInline":
+            "上传限制：文件 ≤ {size} · 正文 ≤ {chars} 字符",
+          "drop.uploaded": "上传成功",
+          "drop.uploadedHint": "文件已就绪，点击下方按钮开始生成",
+          "drop.fileSize": "文件 {size}",
+          "drop.textChars": "正文 {chars} 字符",
+          "drop.fixHint":
+            "建议按章节拆分为多份资料，或删除图片 / 附件后重新导出 PDF / DOCX。",
           "cta.generate": "立即一键生成 AI 助教",
+          "cta.selectFirst": "请先选择文档",
+          "cta.fixDoc": "请调整文档后重试",
           "trust.note":
             "按实际用量计费 · 闲置零成本 · 生成后展示积分与用量明细",
           "wait.title": "Agent 正在创建中",
@@ -443,10 +539,17 @@ export default {
           "result.downloadPage": "下载 Agent 网页",
           "result.back": "返回重新创建",
           "status.unsupported": "不支持的文件类型：{ext}",
-          "status.tooLarge": "文件超过 20MB 大小限制",
-          "status.selected": "已选择文档：{name}",
+          "status.docLegacy": "旧版 .doc 暂不支持，请另存为 .docx 后重试",
+          "status.tooLarge": "文件 {size}，超过 {limit} 上限",
+          "status.tooLong":
+            "正文 {chars} 字符，超过 {limit} 字符上限，请拆分或精简",
+          "status.tooManyBytes":
+            "正文编码后约 {size}，超过服务端 {limit} 请求上限，请拆分文档",
+          "status.emptyDoc":
+            "未从文档中提取到文字，可能是扫描版 PDF；请换用可复制文字的文档，或先做 OCR",
+          "status.selected": "已选择文档：{name} · {chars} 字符",
           "status.needDoc": "请先选择一份文档",
-          "status.parseFail": "文档解析失败，请重试",
+          "status.parseFail": "文档解析失败，请确认文件可正常打开后重试",
           "progress.parsing": "解析文档...",
           "progress.done": "创建完成",
           "copy.ok": "Agent URL 已成功复制到剪贴板",
@@ -465,13 +568,26 @@ export default {
           "drop.click": "Choose a document",
           "drop.or": "or drag a file here",
           "drop.hint":
-            "Supports .md / .txt / .pdf / .doc / .docx, up to 20 MB per file",
+            "Supports .md / .txt / .pdf / .docx",
           "drop.repick": "Click to choose another document",
           "drop.parsing": "Parsing document…",
           "drop.parsingHint": "Reading and parsing the document, please wait…",
-          "drop.ariaEmpty": "Choose or drag a document here",
-          "drop.ariaSelected": "Selected: {name}. Click to choose again",
+          "drop.ariaEmpty":
+            "Choose or drag a document here. Supports md, txt, pdf and docx, up to {size} per file and {chars} characters of text",
+          "drop.ariaSelected":
+            "Uploaded: {name}, {chars} characters. Click to choose another document",
+          "drop.limitsInline":
+            "Limits: {size} per file · {chars} characters",
+          "drop.uploaded": "Upload complete",
+          "drop.uploadedHint":
+            "Your document is ready — click the button below to start generating",
+          "drop.fileSize": "File {size}",
+          "drop.textChars": "{chars} characters",
+          "drop.fixHint":
+            "Split the document by chapter, or remove images/attachments and export again as PDF / DOCX.",
           "cta.generate": "Generate your AI assistant now",
+          "cta.selectFirst": "Choose a document first",
+          "cta.fixDoc": "Adjust the document to continue",
           "trust.note":
             "Pay only for actual usage · Zero cost when idle · Usage breakdown shown after creation",
           "wait.title": "Creating your agent…",
@@ -497,10 +613,19 @@ export default {
           "result.downloadPage": "Download agent page",
           "result.back": "Create another",
           "status.unsupported": "Unsupported file type: {ext}",
-          "status.tooLarge": "File exceeds the 20 MB limit",
-          "status.selected": "Selected: {name}",
+          "status.docLegacy":
+            "Legacy .doc is not supported. Save it as .docx and try again",
+          "status.tooLarge": "File is {size}, over the {limit} limit",
+          "status.tooLong":
+            "The text is {chars} characters, over the {limit}-character limit. Split or shorten it",
+          "status.tooManyBytes":
+            "The encoded text is about {size}, over the {limit} server request limit. Please split the document",
+          "status.emptyDoc":
+            "No text could be extracted — this may be a scanned PDF. Use a text-based document or run OCR first",
+          "status.selected": "Selected: {name} · {chars} characters",
           "status.needDoc": "Please choose a document first",
-          "status.parseFail": "Failed to parse the document — please try again",
+          "status.parseFail":
+            "Failed to parse the document — check that it opens correctly and try again",
           "progress.parsing": "Parsing document…",
           "progress.done": "Done",
           "copy.ok": "Agent URL copied to clipboard",
@@ -517,7 +642,7 @@ export default {
         },
       },
       selectedDoc: null,
-      // { name, size, rawFile, content }
+      // { name, size, rawFile, content, chars, payloadBytes, blank }
       // 文件是否正在解析（true 时显示加载提示并禁用生成按钮）
       parsingFile: false,
       agentUrl: "",
@@ -550,10 +675,66 @@ export default {
     };
   },
   computed: {
+    // 运行时限制：用户最终看到的只有文件大小与正文字符数
+    limits: function () {
+      return {
+        fileBytes: this.UPLOAD_LIMITS.fileBytes,
+        maxDocChars: this.UPLOAD_LIMITS.maxDocChars,
+        // 防御性兜底：正常情况下 10 万字符编码后远小于 3MB
+        maxPayloadBytes:
+          this.UPLOAD_LIMITS.requestBytes -
+          this.UPLOAD_LIMITS.requestHeadroomBytes,
+      };
+    },
+    // 文档超限原因：empty / chars / bytes（空字符串表示可生成）
+    docIssue: function () {
+      const doc = this.selectedDoc;
+      if (!doc) return "";
+      if (doc.blank) return "empty";
+      if (doc.chars > this.limits.maxDocChars) return "chars";
+      if (doc.payloadBytes > this.limits.maxPayloadBytes) return "bytes";
+      return "";
+    },
+    docIssueMessage: function () {
+      const doc = this.selectedDoc;
+      if (!doc || !this.docIssue) return "";
+      if (this.docIssue === "empty") return this.t("status.emptyDoc");
+      if (this.docIssue === "chars") {
+        return this.t("status.tooLong", {
+          chars: this.formatNumber(doc.chars),
+          limit: this.formatNumber(this.limits.maxDocChars),
+        });
+      }
+      return this.t("status.tooManyBytes", {
+        size: this.formatSize(doc.payloadBytes),
+        limit: this.formatSize(this.limits.maxPayloadBytes, 2),
+      });
+    },
+    canGenerate: function () {
+      return !!this.selectedDoc && !this.parsingFile && !this.docIssue;
+    },
+    // 按钮文案随状态变化，避免禁用时仍显示“立即生成”造成误解
+    ctaLabel: function () {
+      if (this.parsingFile) return this.t("drop.parsing");
+      if (!this.selectedDoc) return this.t("cta.selectFirst");
+      if (this.docIssue) return this.t("cta.fixDoc");
+      return this.t("cta.generate");
+    },
     dropzoneAriaLabel: function () {
-      return this.selectedDoc
-        ? this.t("drop.ariaSelected", { name: this.selectedDoc.name })
-        : this.t("drop.ariaEmpty");
+      if (!this.selectedDoc) {
+        return this.t("drop.ariaEmpty", {
+          size: this.formatSize(this.limits.fileBytes),
+          chars: this.formatNumber(this.limits.maxDocChars),
+        });
+      }
+      // 超限文档不播报「上传成功」，直接给出原因与修复方向
+      if (this.docIssue) {
+        return this.selectedDoc.name + " · " + this.docIssueMessage;
+      }
+      return this.t("drop.ariaSelected", {
+        name: this.selectedDoc.name,
+        chars: this.formatNumber(this.selectedDoc.chars),
+      });
     },
     // 分享地址单一数据源：展示、复制链接、打开预览、二维码、下载网页均读取该值，保证完全一致
     shareUrl: function () {
@@ -619,6 +800,7 @@ export default {
       this.progressText = this.t("progress.parsing");
     },
     triggerFilePicker: function () {
+      if (this.parsingFile) return;
       this.$refs.fileInput && this.$refs.fileInput.click();
     },
     handleFileChange: function (e) {
@@ -642,28 +824,41 @@ export default {
       this.handleDrop(e);
     },
     validateAndSelect: async function (file) {
-      const allowed = [".md", ".txt", ".pdf", ".docx", ".doc"];
-      const ext = file.name.slice(file.name.lastIndexOf(".")).toLowerCase();
-      if (!allowed.includes(ext)) {
-        this.setStatus(this.t("status.unsupported", { ext: ext }), "error");
+      // 解析期间忽略新的选择，避免两次解析结果互相覆盖
+      if (this.parsingFile) return;
+      const allowed = [".md", ".txt", ".pdf", ".docx"];
+      const name = String(file.name || "");
+      const dot = name.lastIndexOf(".");
+      const ext = dot > -1 ? name.slice(dot).toLowerCase() : "";
+      const limits = this.limits;
+
+      // .doc 是 Word 97-2003 二进制格式，mammoth / pdf.js 无法解析，
+      // 与其让用户等到解析失败，不如在入口就给出可执行的提示。
+      if (ext === ".doc") {
+        this.setStatus(this.t("status.docLegacy"), "error");
         return;
       }
-      if (file.size > 20 * 1024 * 1024) {
-        this.setStatus(this.t("status.tooLarge"), "error");
+      if (!allowed.includes(ext)) {
+        this.setStatus(this.t("status.unsupported", { ext: ext || name }), "error");
+        return;
+      }
+      if (file.size > limits.fileBytes) {
+        this.setStatus(
+          this.t("status.tooLarge", {
+            size: this.formatSize(file.size),
+            limit: this.formatSize(limits.fileBytes),
+          }),
+          "error"
+        );
         return;
       }
 
       this.parsingFile = true;
       this.setStatus(this.t("drop.parsing"), "info");
 
-      const arr = file.name.split(".");
-      const subfix = arr[arr.length - 1];
-
       try {
         let content = "";
-        if (subfix !== "html" && subfix !== "txt" && subfix !== "md") {
-          content = await WebTool.extractTextFromFile(file);
-        } else {
+        if (ext === ".txt" || ext === ".md") {
           // 文本类文件：按 UTF-8 读取
           content = await new Promise((resolve, reject) => {
             const reader = new FileReader();
@@ -671,30 +866,86 @@ export default {
             reader.onerror = () => reject(new Error("read fail"));
             reader.readAsText(file, "utf-8");
           });
+        } else {
+          content = await WebTool.extractTextFromFile(file);
         }
 
-        this.selectedDoc = {
-          name: file.name,
+        const metrics = this.measureDoc(content);
+        const doc = {
+          name: name,
           size: file.size,
           rawFile: file,
           content: content,
+          chars: metrics.chars,
+          payloadBytes: metrics.payloadBytes,
+          blank: metrics.blank,
         };
-        this.setStatus(this.t("status.selected", { name: file.name }), "success");
+        // 先落盘再判定：超限文档也要展示文件信息与修复建议，而不是只闪一条错误
+        this.selectedDoc = doc;
+        // 上传结果（成功 / 超限原因）统一由文档卡片内的状态行呈现，
+        // 顶部提示条不再重复；生成必须由用户点击下方按钮触发。
+        this.setStatus("", "info");
       } catch (e) {
         this.setStatus(this.t("status.parseFail"), "error");
       } finally {
         this.parsingFile = false;
       }
     },
-    formatSize: function (bytes) {
-      if (bytes < 1024) return `${bytes} B`;
-      if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-      return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    // 统计正文字符数，并计算表单编码后的请求体字节数（防御性兜底）
+    measureDoc: function (content) {
+      const text = String(content == null ? "" : content);
+      const chars = text.length;
+      // 字符数已超限时无需再构造编码字符串；正常文档最多 10 万字符，编码开销可控
+      const payloadBytes =
+        chars > this.limits.maxDocChars
+          ? 0
+          : this.utf8Bytes(this.encodeRequestBody(text));
+      return {
+        chars: chars,
+        payloadBytes: payloadBytes,
+        blank: text.trim().length === 0,
+      };
+    },
+    // 模拟浏览器发送表单时的序列化结果；URLSearchParams 与 WebRequest 一致
+    encodeRequestBody: function (text) {
+      try {
+        if (typeof URLSearchParams !== "undefined") {
+          const params = new URLSearchParams();
+          params.append("context", text);
+          return params.toString();
+        }
+      } catch (e) {}
+      try {
+        return "context=" + encodeURIComponent(text);
+      } catch (e) {
+        return text;
+      }
+    },
+    utf8Bytes: function (text) {
+      try {
+        if (typeof TextEncoder !== "undefined") {
+          return new TextEncoder().encode(text).length;
+        }
+      } catch (e) {}
+      try {
+        return new Blob([text]).size;
+      } catch (e) {
+        // 兜底：按最坏情况估算，宁可提前拦截也不把超限请求发出去
+        return text.length * 3;
+      }
+    },
+    formatSize: function (bytes, fractionDigits) {
+      const num = Number(bytes) || 0;
+      if (num < 1024) return `${num} B`;
+      if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+      const digits =
+        typeof fractionDigits === "number" ? fractionDigits : 1;
+      return `${(num / 1024 / 1024).toFixed(digits)} MB`;
     },
     formatNumber: function (value) {
       const num = Number(value);
       if (!isFinite(num)) return "0";
-      return num.toLocaleString("zh-CN");
+      return num.toLocaleString(this.lang === "en" ? "en-US" : "zh-CN");
     },
     toggleUsage: function () {
       this.showUsage = !this.showUsage;
@@ -714,8 +965,25 @@ export default {
       const wrapRect = wrap.getBoundingClientRect();
       const margin = 8;
 
-      const fitsBelow = popRect.bottom <= window.innerHeight - margin;
-      const roomAbove = wrapRect.top >= popRect.height + 10 + margin;
+      // 气泡挂在上一个滚动窗口（首页 .generator 创建器窗口）里，会被它裁切；
+      // 只量 window.innerHeight 不够，边界要取「视口」与「滚动窗口」更靠内的那条
+      let host = wrap.parentElement;
+      let hostRect = null;
+      while (host && host !== document.body) {
+        if (/(auto|scroll)/.test(getComputedStyle(host).overflowY)) {
+          hostRect = host.getBoundingClientRect();
+          break;
+        }
+        host = host.parentElement;
+      }
+
+      const boundsTop = hostRect ? Math.max(0, hostRect.top) : 0;
+      const boundsBottom = hostRect
+        ? Math.min(window.innerHeight, hostRect.bottom)
+        : window.innerHeight;
+
+      const fitsBelow = popRect.bottom <= boundsBottom - margin;
+      const roomAbove = wrapRect.top - boundsTop >= popRect.height + 10 + margin;
 
       // 下方放不下、且上方更宽裕时，改为向上弹出
       this.popoverUp = !fitsBelow && roomAbove;
@@ -734,6 +1002,11 @@ export default {
     handleCreate: function () {
       if (!this.selectedDoc) {
         this.setStatus(this.t("status.needDoc"), "error");
+        return;
+      }
+      // 二次校验：解析完成后限制可能随模型配置变化，避免发出超限请求
+      if (this.docIssue) {
+        this.setStatus(this.docIssueMessage, "error");
         return;
       }
       this.step = "waiting";
@@ -994,6 +1267,7 @@ export default {
   --apple-border-strong: #9999a0; /* 交互悬停时更深的描边 */
   --apple-field-hover: #f4f4f6; /* 悬停 / 选中态的纸面 */
   --apple-line-soft: #c9c9cf; /* 链接下划线等软线条 */
+  --apple-card-pad-y: 60px; /* 初始化卡片上下留白（移动端收紧） */
 
   --apple-shadow-card: 0 20px 70px rgba(20, 20, 30, 0.055),
     0 2px 8px rgba(20, 20, 30, 0.025);
@@ -1048,6 +1322,15 @@ export default {
   box-shadow: var(--apple-shadow-card);
   padding: 32px 38px 38px;
   box-sizing: border-box;
+}
+
+/* 组件可能被放在 flex 容器（如输入页 .aiGenerateArea）中：
+   禁止纵向压缩，内容多少就占多少高度，避免溢出到后续区块 */
+.agentCreatorRoot,
+.agentCreatorRoot .appleShell,
+.agentCreatorRoot .appleBody,
+.agentCreatorRoot .appleStage {
+  flex: none;
 }
 
 /* ============ 状态提示 ============ */
@@ -1112,8 +1395,8 @@ export default {
 /* ============ 卡片（内层容器：不再重复描边） ============ */
 .appleCard {
   width: 100%;
-  padding-top: 60px !important;
-  padding-bottom: 60px !important;
+  padding-top: var(--apple-card-pad-y, 60px) !important;
+  padding-bottom: var(--apple-card-pad-y, 60px) !important;
 }
 
 .appleCard--result {
@@ -1277,6 +1560,16 @@ export default {
   color: var(--apple-text-3);
 }
 
+/* 已选文档后的下一步引导：比「重新选择」更醒目，明确生成要点击按钮 */
+.appleDropzone__hint--next {
+  font-size: 13px;
+  color: var(--apple-text);
+}
+
+.appleDropzone__hint--fix {
+  color: var(--apple-text-2);
+}
+
 .appleDropzone__row {
   display: flex;
   align-items: center;
@@ -1301,6 +1594,74 @@ export default {
 
 .appleDropzone__size {
   font-size: 13px;
+  color: var(--apple-text-3);
+}
+
+/* 超限文档：保留文件名与用量，同时用描边提示需要处理 */
+.appleDropzone--invalid {
+  border-style: solid;
+  border-color: var(--apple-red);
+  background: var(--apple-red-soft);
+}
+
+/* 上传限制：放进文件选择区，字号小于主提示 */
+.appleDropzone__limits {
+  margin: 8px 0 0;
+  max-width: 460px;
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  color: var(--apple-text-3);
+}
+
+/* ============ 已选文档：上传成功状态 + 文件信息（嵌在拖放区内） ============ */
+/* 上传结果只做「成功 / 超限」确认，不再用进度条或百分比暗示生成进度 */
+.appleUploadState {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  margin-top: 14px;
+  padding: 6px 12px;
+  border: 1px solid var(--apple-separator);
+  background: var(--apple-field);
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+  color: var(--apple-text);
+}
+
+/* 超限态嵌在已带红底的拖放区里：去掉底色与描边，只保留朱砂文字与图标 */
+.appleUploadState--error {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--apple-red);
+}
+
+.appleUploadState__icon {
+  font-size: 15px;
+  flex: 0 0 auto;
+}
+
+.appleUploadState__text {
+  text-align: left;
+}
+
+.appleDocInfo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 8px;
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  letter-spacing: 0.02em;
+  color: var(--apple-text-2);
+}
+
+.appleDocInfo__sep {
   color: var(--apple-text-3);
 }
 
@@ -1451,11 +1812,14 @@ export default {
 
 /* 信任计费微文案（按钮正下方，淡灰小字） */
 .appleTrustNote {
-  margin: 14px 0 0;
+  max-width: 460px;
+  margin: 14px auto 0;
   text-align: center;
   font-size: 12px;
+  line-height: 1.7;
   letter-spacing: 0.02em;
   color: var(--apple-text-3);
+  text-wrap: balance;
 }
 
 /* ============ 等待状态 ============ */
@@ -1556,6 +1920,53 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+/* 结果页头部：成功对钩 + 返回按钮组合为一体，整组居中 */
+.appleResultHead {
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  margin: 0 0 18px;
+}
+
+.appleBackBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--apple-border-strong);
+  border-left: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--apple-text-2);
+  font-family: var(--font-apple);
+  font-size: 13px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  box-sizing: border-box;
+  cursor: pointer;
+  appearance: none;
+  transition: color 0.2s ease, border-color 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.appleBackBtn i {
+  font-size: 14px;
+}
+
+.appleBackBtn:hover {
+  border-color: var(--apple-text);
+  color: var(--apple-text);
+  background: var(--apple-field);
+}
+
+.appleBackBtn:focus-visible {
+  outline: 1px solid var(--apple-text);
+  outline-offset: 3px;
 }
 
 .appleBadge--success i {
@@ -1861,84 +2272,7 @@ export default {
   }
 }
 
-/* ============ 响应式 / 移动端适配 ============ */
-@media (max-width: 640px) {
-  .appleRoot {
-    padding: 12px;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .appleShell {
-    padding: 22px 18px 24px;
-  }
-  /* 移动端改为自然流式布局，取消桌面端的固定内容区高度 */
-  .appleStage {
-    height: auto; /* 覆盖桌面端固定 560px，避免结果态内容溢出重叠 */
-    min-height: 0;
-    padding: 0;
-  }
-  .appleTitle {
-    font-size: 23px;
-  }
-  .appleTitle--sm {
-    font-size: 21px;
-  }
-  .appleDropzone {
-    min-height: 200px;
-    padding: 26px 16px;
-  }
-  .appleDropzone__action {
-    font-size: 16px;
-  }
-  .appleDropzone__row {
-    flex-wrap: wrap;
-    justify-content: center;
-  }
-  .appleDropzone__name {
-    max-width: 180px;
-  }
-  /* 结果视图：上下堆叠，二维码居中并加分隔线 */
-  .appleResult {
-    flex-direction: column;
-    gap: 24px;
-    margin: 24px 0;
-    padding-top: 24px;
-  }
-  .appleResult__side {
-    width: 100%;
-    padding-top: 24px;
-    border-top: 1px solid var(--apple-separator);
-  }
-  .appleResult__main .appleBtnRow .appleBtn {
-    flex: 1 1 auto;
-    justify-content: center;
-  }
-  .appleBadge {
-    width: 48px;
-    height: 48px;
-  }
-  .appleQr {
-    width: 136px;
-    height: 136px;
-  }
-  /* 消耗明细入口：移动端上边距略收紧 */
-  .appleUsageWrap {
-    margin-top: 20px;
-    padding-top: 18px;
-  }
-  .appleUsagePopover {
-    width: 240px;
-  }
-  /* 底部操作按钮：纵向铺满，触控友好 */
-  .appleBtnRow--footer {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 12px;
-  }
-  .appleBtnRow--footer .appleBtn {
-    width: 100%;
-    justify-content: center;
-  }
-}
+
 
 /* ============ 无障碍 ============ */
 .appleBtn:focus-visible {
@@ -2121,6 +2455,7 @@ export default {
 }
 
 .agentCreatorRoot .appleDropzone__glyph {
+  margin-bottom: 16px;
   border: 1px solid var(--gds-border);
   background: #ffffff;
   box-shadow: none;
@@ -2138,15 +2473,25 @@ export default {
 
 .agentCreatorRoot .appleDropzone__action {
   font-family: var(--gds-font);
-  font-size: 1.1875rem;
-  font-weight: 700;
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.5;
   letter-spacing: 0;
 }
 
 .agentCreatorRoot .appleDropzone__hint {
-  margin-top: 10px;
-  font-size: 1rem;
-  line-height: 1.5;
+  margin-top: 8px;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  letter-spacing: 0;
+  color: var(--gds-secondary);
+}
+
+.agentCreatorRoot .appleDropzone__limits {
+  margin-top: 6px;
+  max-width: 460px;
+  font-size: 0.8125rem;
+  line-height: 1.6;
   letter-spacing: 0;
   color: var(--gds-secondary);
 }
@@ -2158,6 +2503,40 @@ export default {
 .agentCreatorRoot .appleDropzone__size {
   font-size: 1rem;
   color: var(--gds-secondary);
+}
+
+/* 超限文档与上传结果：沿用 GDS 的 1px 描边、直角与红绿语义 */
+.agentCreatorRoot .appleDropzone--invalid {
+  border-color: var(--gds-red);
+  background: #fbe9e7;
+}
+
+.agentCreatorRoot .appleUploadState {
+  padding: 6px 12px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+
+.agentCreatorRoot .appleUploadState--error {
+  padding: 0;
+}
+
+.agentCreatorRoot .appleUploadState__icon {
+  font-size: 1rem;
+}
+
+.agentCreatorRoot .appleDocInfo {
+  gap: 4px 8px;
+  margin-top: 10px;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--gds-secondary);
+}
+
+.agentCreatorRoot .appleDropzone__hint--next {
+  color: var(--gds-black);
 }
 
 .agentCreatorRoot .appleBtn.el-button {
@@ -2250,11 +2629,13 @@ export default {
 }
 
 .agentCreatorRoot .appleTrustNote {
-  margin-top: 15px;
-  font-size: 1rem;
-  line-height: 1.5;
+  max-width: 460px;
+  margin: 12px auto 0;
+  font-size: 0.875rem;
+  line-height: 1.7;
   letter-spacing: 0;
   color: var(--gds-secondary);
+  text-wrap: balance;
 }
 
 .agentCreatorRoot .appleWait__title {
@@ -2333,31 +2714,14 @@ export default {
   box-shadow: 0 2px 0 var(--gds-black);
 }
 
-@media (max-width: 640px) {
-  .agentCreatorRoot {
-    padding: 15px;
-  }
 
-  .agentCreatorRoot .appleShell {
-    padding: 20px 15px;
-    border: 0;
-  }
-
-  .agentCreatorRoot .appleStage {
-    min-height: 420px;
-  }
-
-  .agentCreatorRoot .appleTitle {
-    font-size: 2rem;
-  }
-}
 
 
 
 /* ON STAFF · 创建器 */
 .appleShell { background: #f7f4ec; color: #191817; }
 .appleCard,
-.appleCard--result { background: #fcfaf3; border: 1px solid #ded7c7; border-radius: 0; box-shadow: none; }
+.appleCard--result { background: #fcfaf3; }
 .appleBtn, .appleBtn--primary, .appleBtn--secondary { border-radius: 0 !important; box-shadow: none !important; }
 .appleBtn--primary {
   background: #c33a1e !important; border: 1px solid #c33a1e !important; color: #faf7ef !important;
@@ -2366,17 +2730,47 @@ export default {
   background: transparent !important; border: 1px solid #191817 !important; color: #191817 !important;
 }
 .appleDropzone {
-  border: 1px dashed #ded7c7 !important; border-radius: 0 !important; background: transparent !important;
+  border: 1px dashed #cfc7b7 !important; border-radius: 0 !important; background: #fbf8f1 !important;
 }
 .appleDropzone:hover,
 .appleDropzone--active,
-.appleDropzone--dragging { border-color: #191817 !important; }
+.appleDropzone--dragging { border-color: #191817 !important; background: #f5efe3 !important; }
 .appleLabel {
   font-family: var(--mono, "SF Mono", monospace); font-size: 12px;
   letter-spacing: .14em; color: #6e6a60;
 }
 .appleStage { background: transparent; }
 
+/* ON STAFF · 超限态与禁用态（覆盖皮肤层对拖放区的 !important 规则） */
+.appleShell .appleDropzone--invalid {
+  border: 1px solid var(--apple-red) !important;
+  background: var(--apple-red-soft) !important;
+}
+
+.agentCreatorRoot .appleBtn--primary.el-button--primary.is-disabled,
+.agentCreatorRoot .appleBtn--primary.el-button--primary.is-disabled:hover {
+  background: #f1ece1 !important;
+  border-color: #d7cfbf !important;
+  color: #6e6a60 !important;
+  opacity: 1 !important;
+  cursor: not-allowed !important;
+  box-shadow: none !important;
+}
+
+/* 拖放区内的限制提示：纸片细线、字号略小 */
+.appleShell .appleDropzone__limits,
+.appleShell .appleTrustNote {
+  color: #6e6a60;
+}
+
+/* 上传成功状态与文件信息：底色 / 描边沿用纸片变量，这里只补暖灰与墨色 */
+.appleShell .appleDocInfo {
+  color: #6e6a60;
+}
+
+.appleShell .appleDropzone__hint--next {
+  color: #191817;
+}
 
 
 /* ON STAFF · 活字皮肤（创建器） */
@@ -2424,11 +2818,13 @@ export default {
      与首页纸片卡、登录浮窗保持一致；不再使用 GDS 蓝链接 / 绿徽章
    ========================================================================== */
 
-/* 纸片内边距：覆盖 .appleCard 的上下 60px 与 0 左右留白 */
+/* 纸片内边距：覆盖 .appleCard 的上下 60px 与 0 左右留白。
+   上下留白与「成功徽章 44 / 底部按钮 44」对齐，结果页在 675px 创建器窗口内
+   不需要再出现滚动条；卡片随内容自然增高，滚动只留给外层 .generator。 */
 .appleCard--result {
   width: 100%;
   box-sizing: border-box;
-  padding: 44px 64px 36px !important;
+  padding: 40px 64px 28px !important;
 }
 
 /* 成功徽章：墨色印章 + 白色对勾（成功态收敛为墨色，朱砂只留给主操作） */
@@ -2438,6 +2834,12 @@ export default {
   margin: 0 auto 18px;
   background: #191817;
   color: #faf7ef;
+}
+
+.agentCreatorRoot .appleCard--result .appleResultHead .appleBadge {
+  width: 44px;
+  height: 44px;
+  margin: 0;
 }
 
 /* 对勾用内联 SVG 绘制：不依赖图标字体，跨页面渲染更稳定 */
@@ -2628,16 +3030,197 @@ export default {
   }
 }
 
-/* 手机：二维码换行到下方，左右留白 20px，按钮纵向铺满。
-   webCpu 会把同条件的 @media 合并到首次出现的位置，因此这里把
-   结果窗口需要的关键布局完整写一遍，不依赖文档中更早的旧块。 */
+/* 手机：创建 / 等待 / 结果三态的移动端布局。
+   WebTool.css2json 对同名 @media 只保留最后一块，因此所有 640px
+   规则集中在这里，避免被后面的桌面样式覆盖。 */
 @media (max-width: 640px) {
+  .appleRoot {
+    padding: 12px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .appleShell {
+    padding: 22px 18px 24px;
+  }
+  /* 移动端改为自然流式布局，取消桌面端的固定内容区高度 */
+  .appleStage {
+    height: auto; /* 覆盖桌面端固定 560px，避免结果态内容溢出重叠 */
+    min-height: 0;
+    padding: 0;
+  }
+  .appleTitle {
+    font-size: 23px;
+  }
+  .appleTitle--sm {
+    font-size: 21px;
+  }
+  .appleDropzone {
+    min-height: 200px;
+    padding: 26px 16px;
+  }
+  .appleDropzone__action {
+    font-size: 16px;
+  }
+  .appleDropzone__row {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .appleDropzone__name {
+    max-width: 180px;
+  }
+  /* 结果视图：上下堆叠，二维码居中并加分隔线 */
+  .appleResult {
+    flex-direction: column;
+    gap: 24px;
+    margin: 24px 0;
+    padding-top: 24px;
+  }
+  .appleResult__side {
+    width: 100%;
+    padding-top: 24px;
+    border-top: 1px solid var(--apple-separator);
+  }
+  .appleResult__main .appleBtnRow .appleBtn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .appleBadge {
+    width: 48px;
+    height: 48px;
+  }
+  .appleQr {
+    width: 136px;
+    height: 136px;
+  }
+  /* 消耗明细入口：移动端上边距略收紧 */
+  .appleUsageWrap {
+    margin-top: 20px;
+    padding-top: 18px;
+  }
+  .appleUsagePopover {
+    width: 240px;
+  }
+  /* 底部操作按钮：纵向铺满，触控友好 */
+  .appleBtnRow--footer {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+  .appleBtnRow--footer .appleBtn {
+    width: 100%;
+    justify-content: center;
+  }
+  .agentCreatorRoot {
+    padding: 15px;
+  }
+
+  .agentCreatorRoot .appleShell {
+    padding: 20px 15px;
+    border: 0;
+  }
+
+  .agentCreatorRoot .appleStage {
+    min-height: 420px;
+  }
+
+  .agentCreatorRoot .appleTitle {
+    font-size: 2rem;
+  }
+  /* 初始化卡片收紧上下留白，让标题与上传区间距更自然 */
+  .agentCreatorRoot {
+    --apple-card-pad-y: 8px;
+    padding: 12px;
+  }
+
+  /* 外壳也融入页面，避免在卡片之外再出现一层纸片底 */
+  .agentCreatorRoot .appleShell {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  /* 移动端内容卡片直接融入页面，不再显示边框、阴影与背景 */
+  .agentCreatorRoot .appleCard,
+  .agentCreatorRoot .appleCard--result {
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .agentCreatorRoot .appleStage {
+    min-height: 0;
+  }
+
+  .agentCreatorRoot .appleField {
+    padding-top: 0;
+    margin-bottom: 16px;
+  }
+
+  .agentCreatorRoot .appleNotice {
+    margin-bottom: 12px;
+    padding: 10px 12px;
+    border-left-width: 6px;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  .agentCreatorRoot .appleDropzone {
+    min-height: 220px;
+    padding: 26px 18px;
+  }
+
+  .agentCreatorRoot .appleDropzone__glyph {
+    margin-bottom: 14px;
+  }
+
+  .agentCreatorRoot .appleDropzone__row {
+    flex-wrap: wrap;
+    font-size: 1rem;
+  }
+
+  .agentCreatorRoot .appleDropzone__name {
+    max-width: 220px;
+  }
+
+  .agentCreatorRoot .appleDropzone__size {
+    font-size: 0.875rem;
+  }
+
+  .agentCreatorRoot .appleUploadState {
+    padding: 5px 10px;
+    font-size: 0.8125rem;
+  }
+
+  .agentCreatorRoot .appleUploadState--error {
+    padding: 0;
+  }
+
+  .agentCreatorRoot .appleDocInfo {
+    font-size: 0.8125rem;
+  }
+
   .appleCard--result {
     padding: 30px 20px 26px !important;
   }
 
   .agentCreatorRoot .appleCard--result .appleCard__intro {
     margin-bottom: 22px;
+  }
+
+  .appleResultHead {
+    margin-bottom: 16px;
+  }
+
+  .appleBackBtn {
+    height: 44px;
+    margin: 0;
+    padding: 0 12px;
+    gap: 4px;
+    font-size: 12px;
+  }
+
+  .appleBackBtn i {
+    font-size: 12px;
   }
 
   .agentCreatorRoot .appleCard--result .appleTitle {
@@ -2660,10 +3243,14 @@ export default {
     width: 100%;
   }
 
+  /* 移动端不展示二维码，避免占据整屏高度 */
   .agentCreatorRoot .appleCard--result .appleResult__side {
-    width: 100%;
-    padding-top: 20px;
-    border-top: 1px solid var(--apple-separator);
+    display: none;
+  }
+
+  /* 二维码展示区隐藏后，对应的下载按钮也一并隐藏 */
+  .agentCreatorRoot .appleCard--result .appleQrDownloadBtn {
+    display: none;
   }
 
   .agentCreatorRoot .appleCard--result .appleResult__main .appleBtnRow .appleBtn {

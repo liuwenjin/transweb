@@ -474,7 +474,7 @@ export default {
 /* ============================================
    Muse 统一 · Element Plus 控件（对齐 ChatBox）
    ============================================ */
-:deep(.el-button--primary) {
+.el-button--primary {
   --el-button-bg-color: var(--muse-primary, #0066cc);
   --el-button-border-color: var(--muse-primary, #0066cc);
   --el-button-hover-bg-color: var(--muse-primary-hover, #0052a3);
@@ -486,25 +486,25 @@ export default {
   font-weight: 600;
 }
 
-:deep(.el-button--primary:not(.is-disabled):hover) {
+.el-button--primary:not(.is-disabled):hover {
   transform: translateY(-1px);
   box-shadow: 0 6px 16px rgba(0, 102, 204, 0.28);
 }
 
-:deep(.el-button--primary:not(.is-disabled):active) {
+.el-button--primary:not(.is-disabled):active {
   transform: translateY(0) scale(0.98);
 }
 
-:deep(.el-button--success) {
+.el-button--success {
   border-radius: 999px;
   font-weight: 600;
 }
 
-:deep(.el-input__wrapper) {
+.el-input__wrapper {
   border-radius: var(--radius-lg, 10px);
 }
 
-:deep(.el-input__wrapper.is-focus) {
+.el-input__wrapper.is-focus {
   box-shadow: 0 0 0 1px var(--muse-primary, #0066cc) inset !important;
 }
 

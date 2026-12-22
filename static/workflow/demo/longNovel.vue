@@ -800,7 +800,7 @@ export default {
           ? this.selectedDoc.content || ""
           : "";
         if (typeof localStorage !== "undefined") {
-          localStorage.agentInput = docContent;
+          sessionStorage.agentInput = docContent;
         }
 
         this.$nextTick(() => {
@@ -830,13 +830,13 @@ export default {
       }
     },
 
-    // 初始化时检查 localStorage.agentInput：存在且非空则自动启动工作流
+    // 初始化时检查 sessionStorage.agentInput：存在且非空则自动启动工作流
     maybeAutoStart() {
       if (this.started) return;
       let content = "";
       if (typeof localStorage !== "undefined") {
         try {
-          content = localStorage.getItem("agentInput") || "";
+          content = sessionStorage.getItem("agentInput") || "";
         } catch (e) {
           content = "";
         }
@@ -1007,7 +1007,7 @@ export default {
 
       // 面板展示不应自动执行工作流：清理残留 agentInput，避免 code.vue 读到上一集输入误触发 auto=true。
       if (typeof localStorage !== "undefined") {
-        localStorage.removeItem("agentInput");
+        sessionStorage.removeItem("agentInput");
       }
 
       // 已完成的分集：以预览模式还原结果并定位到最后一个节点；否则编辑态
@@ -1149,7 +1149,7 @@ export default {
     onConfigDialogOpened() {
       // 清理残留输入，避免配置对话框内的 skill iframe 读到旧输入自动执行
       if (typeof localStorage !== "undefined") {
-        localStorage.removeItem("agentInput");
+        sessionStorage.removeItem("agentInput");
       }
       this.mountConfigEditors(0);
     },
@@ -1668,7 +1668,7 @@ export default {
       });
     },
 
-    // 组合当前集的初始输入到 localStorage.agentInput
+    // 组合当前集的初始输入到 sessionStorage.agentInput
     // = 规划节点0(素材知识库) + 节点1(小说结构规划) + 当前集任务书 + 上一集正文
     composeEpisodeInput(index) {
       const prevEpisode = index > 0 ? this.episodeList[index - 1] : null;
@@ -1683,7 +1683,7 @@ export default {
             : "",
       };
 
-      localStorage.agentInput = JSON.stringify(input);
+      sessionStorage.agentInput = JSON.stringify(input);
     },
 
     // 获取某一集对应的任务书数据：优先取该集已同步的 raw，否则从第3节点任务书结果中按索引取
@@ -1926,7 +1926,7 @@ export default {
 
       // 清理残留输入，避免读取后意外触发自动生成
       if (typeof localStorage !== "undefined") {
-        localStorage.removeItem("agentInput");
+        sessionStorage.removeItem("agentInput");
       }
 
       // 卸载旧工作流实例，重新渲染规划工作流以显示执行记录
@@ -2009,7 +2009,7 @@ export default {
       webCpu.mitt.on("workflowNodeCompleted", this._onWorkflowNodeCompleted);
     }
 
-    // 初始化时若已有素材输入（localStorage.agentInput），自动启动工作流
+    // 初始化时若已有素材输入（sessionStorage.agentInput），自动启动工作流
     this.maybeAutoStart();
   },
 

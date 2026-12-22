@@ -72,6 +72,20 @@ let qCallback = function (query, _self) {
     tQuery.model = query.model;
   }
 
+  // 应用显式指定的可选参数要透传，不能只从 provider 的默认 query 模板构造。
+  // DeepSeek 默认开启 high 思考；长 HTML/JSON 生成时思维链会把输出预算耗尽，
+  // 最终在 finish_reason=length 处截断。调用方可以显式传 thinking /
+  // reasoning_effort / max_tokens 来控制思考强度与输出上限。
+  if (query.thinking !== undefined) {
+    tQuery.thinking = query.thinking;
+  }
+  if (query.reasoning_effort !== undefined) {
+    tQuery.reasoning_effort = query.reasoning_effort;
+  }
+  if (query.max_tokens !== undefined && query.max_tokens !== null) {
+    tQuery.max_tokens = query.max_tokens;
+  }
+
   if (query.apiKey) {
     _self.authorization = "Bearer " + query.apiKey;
   }
@@ -115,6 +129,16 @@ let data = {
   queryOrder: {
     url: "/queryOrder",
     method: "get",
+  },
+  saveNarrationPackage: {
+    url: "/user/saveNarrationPackage",
+    method: "post",
+    dataType: "json",
+  },
+  updateQuestionData: {
+    url: "/user/updateQuestionData",
+    method: "post",
+    dataType: "json",
   },
   putQuestionData: {
     url: "/user/putQuestionData",

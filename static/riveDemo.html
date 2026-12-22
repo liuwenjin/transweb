@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rive 角色状态机调试器</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --surface: #1e293b;
+      --surface-hover: #334155;
+      --border: rgba(148, 163, 184, 0.2);
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --primary: #38bdf8;
+      --primary-hover: #0ea5e9;
+      --success: #34d399;
+      --danger: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 16px 24px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    header h1 {
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: 0.2px;
+    }
+
+    .status-badge {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, 0.15);
+      color: var(--primary);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+
+    .status-badge.error {
+      background: rgba(248, 113, 113, 0.15);
+      color: var(--danger);
+      border-color: rgba(248, 113, 113, 0.3);
+    }
+
+    .status-badge.ready {
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--success);
+      border-color: rgba(52, 211, 153, 0.3);
+    }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 380px;
+      gap: 20px;
+      padding: 20px 24px;
+      max-width: 1400px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    @media (max-width: 960px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .stage-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      min-height: 520px;
+    }
+
+    .canvas-wrapper {
+      flex: 1;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background:
+        radial-gradient(circle at center, rgba(56, 189, 248, 0.08) 0%, transparent 65%),
+        linear-gradient(rgba(148, 163, 184, 0.06) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(148, 163, 184, 0.06) 1px, transparent 1px);
+      background-size: 100% 100%, 32px 32px, 32px 32px;
+    }
+
+    canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .panel {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+
+    .card h2 {
+      font-size: 14px;
+      font-weight: 600;
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .field label {
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    .field input[type="text"] {
+      width: 100%;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 13px;
+      outline: none;
+    }
+
+    .field input[type="text"]:focus {
+      border-color: var(--primary);
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      margin-top: 8px;
+    }
+
+    button {
+      cursor: pointer;
+      border: none;
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 13px;
+      font-weight: 500;
+      transition: background 0.15s ease, transform 0.08s ease;
+    }
+
+    button:active {
+      transform: scale(0.98);
+    }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #082f49;
+      flex: 1;
+    }
+
+    .btn-primary:hover {
+      background: var(--primary-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .btn-secondary:hover {
+      background: #475569;
+    }
+
+    .inputs-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .empty-hint {
+      font-size: 13px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+
+    .input-item {
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .input-item-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 13px;
+    }
+
+    .type-tag {
+      font-size: 11px;
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: rgba(148, 163, 184, 0.18);
+      color: var(--muted);
+    }
+
+    .toggle-btn {
+      width: 100%;
+      background: var(--surface-hover);
+      color: var(--text);
+    }
+
+    .toggle-btn.active {
+      background: var(--success);
+      color: #064e3b;
+    }
+
+    .range-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .range-row input[type="range"] {
+      flex: 1;
+    }
+
+    .range-row input[type="number"] {
+      width: 72px;
+      padding: 4px 6px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      font-size: 12px;
+    }
+
+    .log-box {
+      max-height: 160px;
+      overflow-y: auto;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 12px;
+      line-height: 1.5;
+      color: #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .log-entry span.time {
+      color: var(--muted);
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Rive 角色状态机调试器</h1>
+    <div id="status-badge" class="status-badge">等待加载</div>
+  </header>
+
+  <main>
+    <!-- 左侧画布 -->
+    <section class="stage-card">
+      <div class="canvas-wrapper">
+        <canvas id="rive-canvas"></canvas>
+      </div>
+    </section>
+
+    <!-- 右侧控制面板 -->
+    <aside class="panel">
+      <div class="card">
+        <h2>1. 模型与状态机配置</h2>
+        <div class="field">
+          <label for="src-input">.riv 文件路径（支持相对路径或 HTTPS URL）</label>
+          <input
+            id="src-input"
+            type="text"
+            value="https://cdn.rive.app/animations/vehicles.riv"
+          />
+        </div>
+        <div class="field">
+          <label for="artboard-input">Artboard 名称（留空则使用默认）</label>
+          <input id="artboard-input" type="text" placeholder="例如：CharacterArtboard" />
+        </div>
+        <div class="field">
+          <label for="sm-input">State Machine 名称（留空则自动读取默认）</label>
+          <input id="sm-input" type="text" value="bumpy" />
+        </div>
+        <div class="btn-row">
+          <button id="btn-load" class="btn-primary">加载 / 重新加载</button>
+          <button id="btn-reset" class="btn-secondary">恢复示例</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>2. 动态状态机输入（Inputs）</h2>
+        <div id="inputs-container" class="inputs-list">
+          <p class="empty-hint">加载完成后，会自动列出该状态机下的所有 Trigger、Boolean 与 Number 输入。</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. 实时事件日志</h2>
+        <div id="log-box" class="log-box"></div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 通过 CDN 引入 Rive Canvas 运行时 -->
+  <script src="https://unpkg.com/@rive-app/canvas@2.24.0"></script>
+  <script>
+    const canvas = document.getElementById('rive-canvas');
+    const statusBadge = document.getElementById('status-badge');
+    const inputsContainer = document.getElementById('inputs-container');
+    const logBox = document.getElementById('log-box');
+
+    const srcInput = document.getElementById('src-input');
+    const artboardInput = document.getElementById('artboard-input');
+    const smInput = document.getElementById('sm-input');
+
+    let riveInstance = null;
+
+    function addLog(message) {
+      const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      const row = document.createElement('div');
+      row.className = 'log-entry';
+      row.innerHTML = `<span class="time">[${time}]</span>${message}`;
+      logBox.prepend(row);
+    }
+
+    function setStatus(text, type = '') {
+      statusBadge.textContent = text;
+      statusBadge.className = `status-badge ${type}`;
+    }
+
+    function renderInputs(inputs, stateMachineName) {
+      inputsContainer.innerHTML = '';
+
+      if (!inputs || inputs.length === 0) {
+        inputsContainer.innerHTML = `<p class="empty-hint">状态机 <strong>${stateMachineName || '默认'}</strong> 下没有检测到可控制的输入。</p>`;
+        return;
+      }
+
+      inputs.forEach((input) => {
+        const item = document.createElement('div');
+        item.className = 'input-item';
+
+        const header = document.createElement('div');
+        header.className = 'input-item-header';
+
+        const nameEl = document.createElement('strong');
+        nameEl.textContent = input.name;
+
+        const tag = document.createElement('span');
+        tag.className = 'type-tag';
+
+        header.appendChild(nameEl);
+        header.appendChild(tag);
+        item.appendChild(header);
+
+        // Rive StateMachineInputType 枚举: 56=Number, 58=Trigger, 59=Boolean
+        if (input.type === rive.StateMachineInputType.Trigger || typeof input.fire === 'function') {
+          tag.textContent = 'Trigger';
+          const btn = document.createElement('button');
+          btn.className = 'btn-primary';
+          btn.textContent = `触发 ${input.name}.fire()`;
+          btn.addEventListener('click', () => {
+            input.fire();
+            addLog(`已触发 Trigger: ${input.name}`);
+          });
+          item.appendChild(btn);
+        } else if (input.type === rive.StateMachineInputType.Boolean || typeof input.value === 'boolean') {
+          tag.textContent = 'Boolean';
+          const btn = document.createElement('button');
+          btn.className = `toggle-btn ${input.value ? 'active' : ''}`;
+          btn.textContent = `当前值: ${input.value}`;
+          btn.addEventListener('click', () => {
+            input.value = !input.value;
+            btn.classList.toggle('active', input.value);
+            btn.textContent = `当前值: ${input.value}`;
+            addLog(`Boolean ${input.name} = ${input.value}`);
+          });
+          item.appendChild(btn);
+        } else {
+          tag.textContent = 'Number';
+          const row = document.createElement('div');
+          row.className = 'range-row';
+
+          const slider = document.createElement('input');
+          slider.type = 'range';
+          slider.min = '-10';
+          slider.max = '10';
+          slider.step = '0.5';
+          slider.value = String(input.value ?? 0);
+
+          const numBox = document.createElement('input');
+          numBox.type = 'number';
+          numBox.step = '0.5';
+          numBox.value = String(input.value ?? 0);
+
+          const syncValue = (val) => {
+            const num = Number(val);
+            if (Number.isNaN(num)) return;
+            input.value = num;
+            slider.value = String(num);
+            numBox.value = String(num);
+            addLog(`Number ${input.name} = ${num}`);
+          };
+
+          slider.addEventListener('input', (e) => syncValue(e.target.value));
+          numBox.addEventListener('change', (e) => syncValue(e.target.value));
+
+          row.appendChild(slider);
+          row.appendChild(numBox);
+          item.appendChild(row);
+        }
+
+        inputsContainer.appendChild(item);
+      });
+    }
+
+    function loadRive() {
+      const src = srcInput.value.trim();
+      const artboard = artboardInput.value.trim() || undefined;
+      const stateMachine = smInput.value.trim() || undefined;
+
+      if (!src) {
+        setStatus('请输入 .riv 地址', 'error');
+        return;
+      }
+
+      if (riveInstance) {
+        riveInstance.cleanup();
+        riveInstance = null;
+      }
+
+      setStatus('加载中...');
+      addLog(`开始加载: ${src}`);
+
+      riveInstance = new rive.Rive({
+        src,
+        canvas,
+        artboard,
+        stateMachines: stateMachine,
+        autoplay: true,
+        onLoad: () => {
+          riveInstance.resizeDrawingSurfaceToCanvas();
+          const activeSM = stateMachine || (riveInstance.stateMachineNames && riveInstance.stateMachineNames[0]);
+
+          setStatus('已就绪', 'ready');
+          addLog(`加载成功，当前状态机: ${activeSM || '未指定'}`);
+
+          if (activeSM) {
+            const inputs = riveInstance.stateMachineInputs(activeSM);
+            renderInputs(inputs, activeSM);
+          } else {
+            inputsContainer.innerHTML = '<p class="empty-hint">未指定状态机，当前仅播放默认动画。</p>';
+          }
+        },
+        onStateChange: (event) => {
+          addLog(`状态切换: ${JSON.stringify(event.data)}`);
+        },
+        onLoadError: (err) => {
+          console.error(err);
+          setStatus('加载失败', 'error');
+          addLog('加载失败，请检查文件地址或跨域设置');
+        },
+      });
+    }
+
+    // 窗口尺寸变化时保持高清绘制
+    window.addEventListener('resize', () => {
+      if (riveInstance) {
+        riveInstance.resizeDrawingSurfaceToCanvas();
+      }
+    });
+
+    document.getElementById('btn-load').addEventListener('click', loadRive);
+
+    document.getElementById('btn-reset').addEventListener('click', () => {
+      srcInput.value = 'https://cdn.rive.app/animations/vehicles.riv';
+      artboardInput.value = '';
+      smInput.value = 'bumpy';
+      loadRive();
+    });
+
+    window.addEventListener('beforeunload', () => {
+      if (riveInstance) {
+        riveInstance.cleanup();
+      }
+    });
+
+    // 页面首次打开自动加载示例
+    loadRive();
+  </script>
+</body>
+</html>

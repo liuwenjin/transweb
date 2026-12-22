@@ -971,11 +971,11 @@ return {
     max-width: 100%;
   }
 
-  .appleProgress ::v-deep .el-progress-bar__outer {
+  .appleProgress .el-progress-bar__outer {
     background-color: var(--apple-separator);
   }
 
-  .appleProgress ::v-deep .el-progress-bar__inner {
+  .appleProgress .el-progress-bar__inner {
     transition: width 0.3s var(--ease-out);
   }
 

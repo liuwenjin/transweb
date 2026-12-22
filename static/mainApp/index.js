@@ -154,7 +154,7 @@ transweb_main({
         promise: {
           beforeRender: function (c, d, t) {
             if (d && d.data && d.data.logined) {
-              localStorage.setItem("userInfo", JSON.stringify(d.data));
+              webCpu.saveUserInfoToStorage(d.data);
               var folderName = localStorage.getItem("folderName");
               if (folderName) {
                 t.appData[2].dsl.params.folderName = folderName;
@@ -221,7 +221,7 @@ transweb_main({
           beforeRender: function (c, d, t) {
             if (d && d.data && d.data.logined) {
               var folderName = localStorage.getItem("folderName");
-              localStorage.setItem("userInfo", JSON.stringify(d.data));
+              webCpu.saveUserInfoToStorage(d.data);
               if (folderName) {
                 t.appData[2].dsl.params.folderName = folderName;
                 // t.appData[2].dsl.params.name = "default.js";
@@ -287,7 +287,7 @@ transweb_main({
           beforeRender: function (c, d, t) {
             if (d && d.data && d.data.logined) {
               var folderName = localStorage.getItem("folderName");
-              localStorage.setItem("userInfo", JSON.stringify(d.data));
+              webCpu.saveUserInfoToStorage(d.data);
               if (folderName) {
                 t.appData[2].dsl.params.folderName = folderName;
                 t.appData[2].dsl.data.templatePath = t.appData[2].dsl.data.templatePath.bindData({
@@ -419,7 +419,7 @@ transweb_main({
           dataType: "json",
           dataFilter: function (tData) {
             if (tData.data) {
-              localStorage.setItem("userInfo", JSON.stringify(tData.data));
+              webCpu.saveUserInfoToStorage(tData.data);
             }
             return this.defaultData || {}
           },

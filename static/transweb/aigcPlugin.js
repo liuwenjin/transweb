@@ -362,7 +362,7 @@
         method: "get",
       },
       getDocumentData: {
-        url: webCpu.documentPrefix + "/user/getDocumentData",
+        url: webCpu.documentPrefix + "  ",
         method: "get",
       },
       getDocumentItem: {
@@ -405,6 +405,128 @@
           model: webCpu.appConfig.defaultModel.model,
         },
         timeout: 5 * 60 * 1000,
+      },
+      // DeepSeek 工具（Function Calling）统一中转。
+      // 前端只传平台名 / messages / tools，密钥与上游地址全部留在服务端。
+      deepseekToolCall: {
+        url: webCpu.documentPrefix + "/deepseekTool/toolCall",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 5 * 60 * 1000,
+      },
+      // DeepSeek 工具类 API（Search / Fetch 等）统一中转
+      deepseekToolApi: {
+        url: webCpu.documentPrefix + "/deepseekTool/toolApi",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 5 * 60 * 1000,
+      },
+      deepseekToolPlatforms: {
+        url: webCpu.documentPrefix + "/deepseekTool/listPlatforms",
+        method: "get",
+        dataType: "json",
+        timeout: 15 * 1000,
+      },
+      // Fish Audio 语音能力：合成 / 识别 / 声音克隆 / 音色管理。
+      // 密钥与上游地址全部留在服务端，前端只传参数。
+      fishAudioConfig: {
+        url: webCpu.documentPrefix + "/fishAudio/config",
+        method: "get",
+        dataType: "json",
+        timeout: 15 * 1000,
+      },
+      fishAudioTts: {
+        url: webCpu.documentPrefix + "/fishAudio/tts",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 5 * 60 * 1000,
+      },
+      fishAudioAsr: {
+        url: webCpu.documentPrefix + "/fishAudio/asr",
+        method: "post",
+        dataType: "json",
+        timeout: 5 * 60 * 1000,
+      },
+      fishAudioCloneVoice: {
+        url: webCpu.documentPrefix + "/fishAudio/cloneVoice",
+        method: "post",
+        dataType: "json",
+        timeout: 5 * 60 * 1000,
+      },
+      fishAudioListVoices: {
+        url: webCpu.documentPrefix + "/fishAudio/listVoices",
+        method: "get",
+        dataType: "json",
+        timeout: 30 * 1000,
+      },
+      fishAudioGetVoice: {
+        url: webCpu.documentPrefix + "/fishAudio/getVoice",
+        method: "get",
+        dataType: "json",
+        timeout: 30 * 1000,
+      },
+      fishAudioUpdateVoice: {
+        url: webCpu.documentPrefix + "/fishAudio/updateVoice",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 30 * 1000,
+      },
+      fishAudioDeleteVoice: {
+        url: webCpu.documentPrefix + "/fishAudio/deleteVoice",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 30 * 1000,
+      },
+      // MiniMax 快速复刻 / 语音合成
+      miniMaxVoiceConfig: {
+        url: webCpu.documentPrefix + "/miniMaxVoice/config",
+        method: "get",
+        dataType: "json",
+        timeout: 15 * 1000,
+      },
+      miniMaxVoiceCloneVoice: {
+        url: webCpu.documentPrefix + "/miniMaxVoice/cloneVoice",
+        method: "post",
+        dataType: "json",
+        timeout: 5 * 60 * 1000,
+      },
+      miniMaxVoiceListVoices: {
+        url: webCpu.documentPrefix + "/miniMaxVoice/listVoices",
+        method: "get",
+        dataType: "json",
+        timeout: 30 * 1000,
+      },
+      miniMaxVoiceImportVoice: {
+        url: webCpu.documentPrefix + "/miniMaxVoice/importVoice",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 30 * 1000,
+      },
+      miniMaxVoiceDeleteVoice: {
+        url: webCpu.documentPrefix + "/miniMaxVoice/deleteVoice",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 30 * 1000,
+      },
+      miniMaxVoiceTts: {
+        url: webCpu.documentPrefix + "/miniMaxVoice/tts",
+        method: "post",
+        contentType: "json",
+        dataType: "json",
+        timeout: 3 * 60 * 1000,
+      },
+      miniMaxVoiceDiagnose: {
+        url: webCpu.documentPrefix + "/miniMaxVoice/diagnose",
+        method: "get",
+        dataType: "json",
+        timeout: 30 * 1000,
       },
     },
     init: function () {
@@ -484,6 +606,68 @@
         }
       });
     },
+    // 历史记录首屏数据预热：只在 hover / touchstart 时触发，失败静默。
+    // 结果只包含 240 字摘要，供 aigcHistory 首次挂载直接渲染，随后仍会静默 revalidate。
+    prefetchHistoryList: function (documentId) {
+      documentId = documentId || "";
+      if (!localStorage["transweb-token"]) return;
+      const cached = window.__aigcHistoryPreload;
+      if (
+        cached &&
+        Date.now() - cached.time < 15000 &&
+        String(cached.documentId || "") === String(documentId)
+      ) {
+        return;
+      }
+      if (this._historyPrefetchPending) return;
+      this._historyPrefetchPending = true;
+
+      const condition = {
+        recordType: { $ne: "toolCall" },
+        type: { $ne: "aigcTool" },
+      };
+      if (documentId) condition.documentId = documentId;
+
+      const params = {
+        table: "questionData",
+        fields:
+          "pointsCost,result,version,_time,resultPreview,documentId,recordId,baseId,versionId,isShare,type",
+        condition: JSON.stringify(condition),
+        sort: JSON.stringify({ _time: -1 }),
+        pageNo: "1",
+        pageSize: "10",
+        preview: "1",
+        previewLength: "240",
+      };
+
+      try {
+        const adapter =
+          this._historyPrefetchAdapter ||
+          (this._historyPrefetchAdapter = webCpu.initAdapter({
+            mongoQuery: {
+              url: webCpu.documentPrefix + "/user/mongoQuery",
+              method: "get",
+            },
+          }));
+        const resetTimer = setTimeout(() => {
+          this._historyPrefetchPending = false;
+        }, 15000);
+        adapter.mongoQuery(params, (data) => {
+          clearTimeout(resetTimer);
+          this._historyPrefetchPending = false;
+          if (!data || data.ret !== 0) return;
+          window.__aigcHistoryPreload = {
+            time: Date.now(),
+            documentId: documentId,
+            folderName: localStorage.folderName || "",
+            data: data,
+          };
+        });
+      } catch (e) {
+        this._historyPrefetchPending = false;
+        console.warn("history list prefetch failed:", e);
+      }
+    },
     updateLoginBar(elem) {
       let lang = window.lang || "zh";
       let app = {
@@ -503,6 +687,25 @@
               },
               {
                 label: webCpu.messages[lang].historyRecord,
+                // 鼠标移入 / 移动端 touchstart 时预热应用文档，点击时可命中缓存。
+                // 失败时静默忽略，不改变原有点击逻辑。
+                prefetch: function (d) {
+                  try {
+                    webCpu.getDocumentApp(
+                      webCpu.appConfig.aigcHistory,
+                      null,
+                      undefined,
+                      { cache: true, ttl: 60000 }
+                    );
+                  } catch (e) {
+                    console.warn("history app prefetch failed:", e);
+                  }
+                  try {
+                    aigcInterface.prefetchHistoryList(d && d.documentId);
+                  } catch (e) {
+                    console.warn("history list prefetch failed:", e);
+                  }
+                },
                 action: function (d, callback) {
                   dialogMap.openDocumentApp(
                     webCpu.appConfig.aigcHistory,
@@ -519,6 +722,8 @@
                     {
                       title: webCpu.messages[lang].historyRecord,
                       callback: callback,
+                      cache: true,
+                      cacheTtl: 60000,
                     },
                     {
                       width: "100%",
@@ -675,6 +880,8 @@
         key: "transweb_loginReg",
       };
       app.callback = function (cc, dd, tt) {
+        // 微信登录在 loginDialog 内完成后需要通知调用方（authGuard / 业务动作）
+        dd.task.loginSuccessCallback = callback;
         dd.task.confirmCallback = function (query) {
           let _that = this;
           _that.vueItem.isLogining = true;
@@ -684,14 +891,24 @@
               _that.vueItem.isLogining = false;
               let _self = _that.vueItem;
               if (dd.data && (dd.data.folderName || dd.data.account)) {
-                localStorage.logined = true;
-                localStorage.folderName = dd.data.folderName;
-                localStorage.setItem(
-                  "userName",
-                  dd.data["name_" + lang] || dd.data.name || ""
-                );
+                /* 先写轻量 userInfo，利用同一 key 的替换释放旧的大头像缓存，
+                   避免后续小字段写入继续触发 QuotaExceededError。 */
+                webCpu.saveUserInfoToStorage(dd.data);
                 webCpu.transwebToken = dd.data.token;
-                localStorage.setItem("transweb-token", dd.data.token);
+                try {
+                  localStorage.logined = true;
+                  localStorage.folderName = dd.data.folderName;
+                  /* 登录回调必须同步 account / userInfo：gift/viewer 的接收人手机号校验
+                     依赖它们，只写 folderName / token 会沿用上一个账号。 */
+                  localStorage.setItem("account", dd.data.account || "");
+                  localStorage.setItem(
+                    "userName",
+                    dd.data["name_" + lang] || dd.data.name || ""
+                  );
+                  localStorage.setItem("transweb-token", dd.data.token);
+                } catch (e) {
+                  console.warn("[storage] 登录后写入 localStorage 失败，已继续登录流程：", e && e.name);
+                }
                 webCpu.CardItem.dismissMask(card);
                 if (typeof callback === "function") {
                   callback(dd.data);
@@ -893,15 +1110,33 @@
     recordDataVersion: function (content, baseId, callback, documentId) {
       documentId = documentId || WebTool.urlQuery(location.href, "id");
 
-      let params = {
-        questionItem: {
-          type: "uploadText",
-          result: content,
-          baseId: baseId,
-          documentId: documentId,
-        },
+      let questionItem = {
+        type: "uploadText",
+        result: content,
+        baseId: baseId,
+        documentId: documentId,
       };
+      // 版本记录属于哪次生成：带上生成记录 id，历史记录页查工具调用时
+      // 用 recordId 优先关联；没有生成过时保持不写，让查询回退到 _id。
+      if (this._currentRecordId) {
+        questionItem.recordId = this._currentRecordId;
+      }
+
+      let params = {
+        questionItem: questionItem,
+      };
+      let self = this;
       this.adapter.recordVersion(params, function (tData) {
+        if (
+          tData &&
+          tData.ret === 0 &&
+          questionItem.recordId &&
+          self._currentRecordId === questionItem.recordId
+        ) {
+          // 首次版本记录已经并入生成记录（服务端按 recordId 复用同一个 _id）。
+          // 清掉本次生成 id，后续手动编辑才会生成新的独立版本，而不是覆盖第一条。
+          self.setCurrentRecordId("");
+        }
         if (typeof callback === "function") {
           callback(tData);
         }
@@ -967,7 +1202,7 @@
                       op: "js.data.update",
                       path: "introduce",
                       value: cData.roleProfile.mission,
-                    },{
+                    }, {
                       op: "js.data.update",
                       path: "documentType",
                       value: "agent",
@@ -1063,9 +1298,9 @@
           let json1 = WebTool.extractJSON(tData[1].outputText);
           let json2 = WebTool.extractJSON(tData[3].outputText);
           webCpu.appConfig = webCpu.appConfig || {};
-          // webCpu.appConfig.currentAppType =
-            // webCpu.appConfig.currentAppType || json0.inputType;
-          webCpu.appConfig.currentAppType = "text";
+          webCpu.appConfig.currentAppType =
+          webCpu.appConfig.currentAppType || json0.inputType;
+          // webCpu.appConfig.currentAppType = "text";
 
           this.adapter.getAppTemplate(
             {},
@@ -1169,14 +1404,8 @@ ${typeof json0.example === "object"
                 role: json1.role,
               });
 
-              if (json0.inputType !== "text") {
-                let model = webCpu.appConfig.defaultImageInputModel || {};
-                params.apiName = model.apiName;
-                params.model = model.model;
-              } else {
-                params.apiName = webCpu.appConfig.defaultModel.apiName;
-                params.model = webCpu.appConfig.defaultModel.model;
-              }
+              params.apiName = webCpu.appConfig.defaultModel.apiName;
+              params.model = webCpu.appConfig.defaultModel.model;
 
               let opList = {
                 ops: [
@@ -1569,6 +1798,10 @@ ${typeof json0.example === "object"
         };
       }
 
+      // 新一轮生成开始，先清掉上一轮的作品记录 id；
+      // 服务端会把本轮记录 id 随响应带回，后续工具调用默认带上。
+      this.setCurrentRecordId("");
+
       // 获取全局 documentEditor 账号状态
       if (
         typeof webCpu !== "undefined" &&
@@ -1609,6 +1842,9 @@ ${typeof json0.example === "object"
                 query,
                 (dd) => {
                   dd = dd || {};
+                  let recordId =
+                    dd.recordId || (dd.usage && dd.usage.recordId) || "";
+                  if (recordId) this.setCurrentRecordId(recordId);
                   if (typeof callback === "function") {
                     callback(dd);
                   }
@@ -1639,10 +1875,1900 @@ ${typeof json0.example === "object"
         if (typeof errorCallback === "function") errorCallback();
       }
     },
+
+    /* =========================================================
+     * DeepSeek 工具 API（Function Calling）封装
+     *
+     * 与后端 /deepseekTool/toolCall、/deepseekTool/toolApi 一一对接：
+     *   Function Calling: { platform, model, messages, tools, tool_choice, ... }
+     *                     -> { content, reasoning_content, tool_calls, assistantMessage, usage }
+     *   平台工具 API:     { platform, tool: "search"|"fetch", params }
+     *                     -> { results } / { title, content }
+     *
+     * 最低层只发一次请求：deepseekToolCall / deepseekToolApi
+     * 需要自动执行工具时：deepseekToolRun + registerDeepseekTool
+     * ======================================================= */
+
+    isDeepseekPlatform: function (name) {
+      if (!name) return false;
+      let value = String(name).trim().toLowerCase();
+      return (
+        value === "deepseek" ||
+        value === "深度求索" ||
+        value.indexOf("deepseek") === 0
+      );
+    },
+
+    resolveDeepseekPlatform: function (query) {
+      query = query || {};
+      let name = query.platform || query.apiName || "";
+      if (!name) {
+        let appModel =
+          (webCpu.appConfig && webCpu.appConfig.defaultModel) || {};
+        name = appModel.apiName || "deepseek";
+      }
+      if (this.isDeepseekPlatform(name)) return "deepseek";
+      return String(name).trim() || "deepseek";
+    },
+
+    /**
+     * 当前作品记录 id（questionData._id）。
+     * aiStreamRequest / aiGatewayRequest 生成时写入并回传，
+     * 工具调用会默认带上它，把工具记录挂到对应作品下。
+     */
+    setCurrentRecordId: function (recordId) {
+      let value = "";
+      if (recordId) {
+        if (typeof recordId === "string") value = recordId;
+        else if (recordId._id) value = String(recordId._id);
+        else if (typeof recordId.toHexString === "function") {
+          value = recordId.toHexString();
+        } else {
+          value = String(recordId);
+        }
+      }
+      this._currentRecordId = value;
+      return value;
+    },
+
+    getCurrentRecordId: function () {
+      if (this._currentRecordId) return this._currentRecordId;
+      // 从作品查看页打开时，URL 上的 dataId 就是作品记录 id。
+      try {
+        return (
+          WebTool.urlQuery(location.href, "recordId") ||
+          WebTool.urlQuery(location.href, "dataId") ||
+          ""
+        );
+      } catch (e) {
+        return "";
+      }
+    },
+
+    normalizeDeepseekMessages: function (query) {
+      query = query || {};
+      let messages = query.messages;
+
+      if (Array.isArray(messages) && messages.length) {
+        return messages.map(function (message) {
+          if (typeof message === "string") {
+            return { role: "user", content: message };
+          }
+          message = message || {};
+          let item = {
+            role: message.role || "user",
+            content: message.content === undefined ? "" : message.content,
+          };
+          if (message.name) item.name = message.name;
+          if (message.tool_call_id) item.tool_call_id = message.tool_call_id;
+          if (Array.isArray(message.tool_calls)) {
+            item.tool_calls = message.tool_calls;
+          }
+          if (message.reasoning_content !== undefined) {
+            item.reasoning_content = message.reasoning_content;
+          }
+          if (Array.isArray(message.server_tool_calls)) {
+            item.server_tool_calls = message.server_tool_calls;
+          }
+          return item;
+        });
+      }
+
+      let list = [];
+      let system = query.system || query.systemPrompt;
+      if (system) {
+        list.push({ role: "system", content: String(system) });
+      }
+      let content = query.content;
+      if (content === undefined || content === null) content = query.prompt;
+      if (content === undefined || content === null) content = query.context;
+      if (content !== undefined && content !== null) {
+        list.push({
+          role: "user",
+          content:
+            typeof content === "string" ? content : JSON.stringify(content),
+        });
+      }
+      return list;
+    },
+
+    normalizeDeepseekTools: function (tools) {
+      if (!Array.isArray(tools)) return [];
+      let list = [];
+      let nameMap = {};
+
+      tools.forEach(function (tool, index) {
+        if (!tool) return;
+        let item = null;
+
+        if (typeof tool === "string") {
+          item = { type: tool };
+        } else if (tool.type === "function") {
+          let fn = tool.function || tool;
+          if (!fn || !fn.name) {
+            throw new Error("tools[" + index + "] 缺少 function.name");
+          }
+          let fnItem = { name: fn.name };
+          if (fn.description) fnItem.description = fn.description;
+          if (fn.parameters !== undefined) fnItem.parameters = fn.parameters;
+          if (fn.strict === true) fnItem.strict = true;
+          item = { type: "function", function: fnItem };
+        } else if (tool.type) {
+          item = {};
+          Object.keys(tool).forEach(function (key) {
+            if (typeof tool[key] !== "function") item[key] = tool[key];
+          });
+          item.type = tool.type;
+        } else if (tool.name) {
+          let fnItem = { name: tool.name };
+          if (tool.description) fnItem.description = tool.description;
+          if (tool.parameters !== undefined) fnItem.parameters = tool.parameters;
+          if (tool.strict === true) fnItem.strict = true;
+          item = { type: "function", function: fnItem };
+        }
+
+        if (!item) {
+          throw new Error("tools[" + index + "] 格式不正确");
+        }
+        if (item.type === "function") {
+          if (nameMap[item.function.name]) {
+            throw new Error("工具名称重复：" + item.function.name);
+          }
+          nameMap[item.function.name] = true;
+        }
+        list.push(item);
+      });
+
+      return list;
+    },
+
+    normalizeDeepseekToolQuery: function (query) {
+      if (typeof query === "string") query = { content: query };
+      query = query || {};
+
+      let platform = this.resolveDeepseekPlatform(query);
+      let model = query.model || "";
+      if (!model) {
+        let appModel =
+          (webCpu.appConfig && webCpu.appConfig.defaultModel) || {};
+        if (appModel.model && this.isDeepseekPlatform(appModel.apiName)) {
+          model = appModel.model;
+        }
+      }
+
+      let messages = this.normalizeDeepseekMessages(query);
+      let tools = this.normalizeDeepseekTools(query.tools);
+      let toolChoice =
+        query.tool_choice !== undefined ? query.tool_choice : query.toolChoice;
+
+      let payload = {
+        platform: platform,
+        model: model || "",
+        messages: messages,
+      };
+      if (tools.length) payload.tools = tools;
+      if (toolChoice !== undefined) payload.tool_choice = toolChoice;
+
+      let optional = {
+        thinking: query.thinking,
+        reasoning_effort: query.reasoning_effort || query.reasoningEffort,
+        temperature: query.temperature,
+        top_p: query.top_p !== undefined ? query.top_p : query.topP,
+        max_tokens:
+          query.max_tokens !== undefined ? query.max_tokens : query.maxTokens,
+        stop: query.stop,
+        response_format: query.response_format || query.responseFormat,
+        safety_check: query.safety_check,
+        title: query.title,
+        logprobs: query.logprobs,
+        top_logprobs: query.top_logprobs,
+        user_id: query.user_id || query.userId,
+        strict: query.strict === true ? true : undefined,
+        debug: query.debug === true ? true : undefined,
+        taxRate: query.taxRate,
+      };
+
+      // thinking 允许布尔简写：true => enabled，false => disabled
+      if (optional.thinking === true) optional.thinking = { type: "enabled" };
+      if (optional.thinking === false) optional.thinking = { type: "disabled" };
+
+      Object.keys(optional).forEach(function (key) {
+        if (optional[key] !== undefined && optional[key] !== null) {
+          payload[key] = optional[key];
+        }
+      });
+
+      let urlId = "";
+      try {
+        urlId = WebTool.urlQuery(location.href, "id") || "";
+      } catch (e) { }
+      payload.documentId = query.documentId || urlId || "";
+      payload.recordId =
+        query.recordId ||
+        query.parentId ||
+        query.dataId ||
+        this.getCurrentRecordId() ||
+        "";
+      payload.agentId = query.agentId || "";
+      payload.from = query.from || query.fromAccount || "";
+      payload.rootAccount = query.rootAccount || "";
+
+      // 与 request() 对齐：从文档编辑器读取发布者账号，便于服务端计费归属
+      if (!payload.rootAccount && webCpu.cards && webCpu.cards.documentEditor) {
+        let editor = webCpu.cards.documentEditor;
+        let meta =
+          editor.task && editor.task.vueItem && editor.task.vueItem.documentMeta;
+        if (meta && meta.rootAccount) payload.rootAccount = meta.rootAccount;
+      }
+      if (!payload.from) {
+        try {
+          payload.from = WebTool.urlQuery(location.href, "from") || "";
+        } catch (e) { }
+      }
+      if (query._loginChecked === true) payload._loginChecked = true;
+
+      return payload;
+    },
+
+    normalizeDeepseekToolResult: function (dd, query) {
+      dd = dd || {};
+      query = query || {};
+      let data = dd.data || {};
+      let rawCalls = Array.isArray(data.tool_calls)
+        ? data.tool_calls
+        : Array.isArray((data.message || {}).tool_calls)
+          ? data.message.tool_calls
+          : [];
+      let backendMessage = data.assistantMessage || data.message || {};
+
+      let content =
+        data.content !== undefined
+          ? data.content
+          : backendMessage.content !== undefined
+            ? backendMessage.content
+            : "";
+      let reasoning =
+        data.reasoning_content !== undefined
+          ? data.reasoning_content
+          : backendMessage.reasoning_content || "";
+
+      let toolCalls = rawCalls.map(function (call) {
+        call = call || {};
+        let fn = call.function || {};
+        let text =
+          call.argumentsText !== undefined
+            ? call.argumentsText
+            : fn.arguments !== undefined
+              ? fn.arguments
+              : call.arguments;
+        if (typeof text !== "string") {
+          try {
+            text = JSON.stringify(text || {});
+          } catch (e) {
+            text = "";
+          }
+        }
+
+        let parsed = call.arguments;
+        let valid = call.argumentsValid !== false;
+        if (parsed === undefined || parsed === null) {
+          if (!String(text || "").trim()) {
+            parsed = {};
+            valid = true;
+          } else {
+            try {
+              parsed = JSON.parse(text);
+              valid = true;
+            } catch (e) {
+              valid = false;
+            }
+          }
+        }
+        if (!valid && typeof WebTool !== "undefined" && WebTool.extractJSON) {
+          try {
+            parsed = WebTool.extractJSON(text);
+            valid = true;
+          } catch (e) { }
+        }
+
+        return {
+          id: call.id || "",
+          type: call.type || "function",
+          name: call.name || fn.name || "",
+          arguments: parsed,
+          argumentsText: text,
+          argumentsValid: valid,
+          argumentsError: call.argumentsError || "",
+        };
+      });
+
+      let assistantMessage = {
+        role: "assistant",
+        content: content === undefined || content === null ? "" : content,
+      };
+      if (reasoning) assistantMessage.reasoning_content = reasoning;
+      if (toolCalls.length) {
+        assistantMessage.tool_calls = toolCalls.map(function (call) {
+          return {
+            id: call.id,
+            type: "function",
+            function: {
+              name: call.name,
+              arguments: call.argumentsText,
+            },
+          };
+        });
+      }
+      if (
+        Array.isArray(data.server_tool_calls) &&
+        data.server_tool_calls.length
+      ) {
+        assistantMessage.server_tool_calls = data.server_tool_calls;
+      }
+
+      return {
+        ret: 0,
+        platform: data.platform || query.platform,
+        model: data.model || query.model,
+        id: data.id || "",
+        content: content || "",
+        reasoningContent: reasoning || "",
+        finishReason: data.finish_reason || "",
+        toolCalls: toolCalls,
+        serverToolCalls: data.server_tool_calls || [],
+        annotations: data.annotations || [],
+        usage: data.usage || {},
+        message: assistantMessage,
+        data: data,
+      };
+    },
+
+    /**
+     * 工具接口统一登录预检：30 秒内复用结果，未登录时走站点登录框。
+     */
+    ensureDeepseekLogin: function (loginChecked, callback, errCallback) {
+      let _self = this;
+      let loginAt = this._deepseekLoginAt || 0;
+
+      if (loginChecked || Date.now() - loginAt < 30 * 1000) {
+        callback({ ret: 0 });
+        return;
+      }
+      if (typeof this.checkLogined !== "function") {
+        callback({ ret: 0 });
+        return;
+      }
+
+      this.checkLogined(function (tData) {
+        if (tData && tData.ret !== undefined && tData.ret !== 0) {
+          errCallback(tData);
+          return;
+        }
+        _self._deepseekLoginAt = Date.now();
+        if (tData && tData.data && tData.data.tokenLimit < 0) {
+          _self.renderRechargeDialog();
+          errCallback({ ret: 2, message: "积分不足，请充值" });
+          return;
+        }
+        callback(tData);
+      }, errCallback);
+    },
+
+    /**
+     * 单次工具调用中转（Promise / callback 双模式）。
+     *
+     * aigcInterface.deepseekToolCall(
+     *   {
+     *     messages: [{ role: "user", content: "杭州天气如何？" }],
+     *     tools: [{ name: "get_weather", description: "...", parameters: {...} }],
+     *     tool_choice: "auto",
+     *     model: "deepseek-v4-flash"
+     *   },
+     *   (result) => { result.toolCalls / result.content / result.message },
+     *   (err) => {}
+     * );
+     */
+    deepseekToolCall: function (query, callback, errCallback) {
+      let _self = this;
+      let execute = function (resolve, reject) {
+        let payload;
+        try {
+          payload = _self.normalizeDeepseekToolQuery(query);
+        } catch (e) {
+          reject({ ret: 1, message: e.message || String(e) });
+          return;
+        }
+
+        if (!payload.messages.length) {
+          reject({ ret: 1, message: "messages 不能为空" });
+          return;
+        }
+
+        let attempts = 0;
+        const MAX_NETWORK_RETRY = 2;
+
+        // _loginChecked 只用于前端跳过一次登录预检，不发给服务端
+        let requestPayload = Object.assign({}, payload);
+        delete requestPayload._loginChecked;
+
+        const send = function () {
+          attempts++;
+
+          const callAdapter = function () {
+            if (
+              !_self.adapter ||
+              typeof _self.adapter.deepseekToolCall !== "function"
+            ) {
+              reject({
+                ret: 1,
+                message:
+                  "deepseekToolCall 适配器未初始化，请先调用 aigcInterface.init()",
+              });
+              return;
+            }
+
+            _self.adapter.deepseekToolCall(
+              requestPayload,
+              function (dd) {
+                dd = dd || {};
+                if (dd.ret === 0) {
+                  try {
+                    resolve(_self.normalizeDeepseekToolResult(dd, payload));
+                  } catch (e) {
+                    reject({
+                      ret: 3,
+                      message: "工具接口返回解析失败",
+                      data: e,
+                    });
+                  }
+                  return;
+                }
+                if (dd.ret === 1) {
+                  _self._deepseekLoginAt = 0;
+                  _self.openLoginDialog(document.body);
+                  reject(dd);
+                  return;
+                }
+                if (dd.ret === 2) {
+                  _self.renderRechargeDialog();
+                  reject(dd);
+                  return;
+                }
+                reject(dd);
+              },
+              null,
+              function (err) {
+                if (attempts < MAX_NETWORK_RETRY) {
+                  setTimeout(send, 500 * attempts);
+                  return;
+                }
+                reject({
+                  ret: 3,
+                  message: "工具接口网络请求失败",
+                  data: err,
+                });
+              }
+            );
+          };
+
+          // 30 秒内复用登录检查结果，避免多轮工具调用重复请求 /user/getLoginInfo
+          _self.ensureDeepseekLogin(payload._loginChecked, callAdapter, reject);
+        };
+
+        send();
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 平台工具类 API 调用（Search / Fetch / 其他平台注册的工具）。
+     *
+     * aigcInterface.deepseekToolApi(
+     *   "search",
+     *   { query: "DeepSeek V4", count: 5, need_content: true },
+     *   { platform: "deepseek" },
+     *   (result) => { result.results },
+     *   (err) => {}
+     * );
+     */
+    deepseekToolApi: function (tool, params, options, callback, errCallback) {
+      let _self = this;
+
+      if (typeof params === "function") {
+        errCallback = callback;
+        callback = params;
+        params = {};
+        options = {};
+      } else if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        let toolName = String(tool || "").trim();
+        if (!toolName) {
+          reject({ ret: 1, message: "tool 不能为空" });
+          return;
+        }
+
+        let toolParams = params || options.params || {};
+        if (
+          !toolParams ||
+          typeof toolParams !== "object" ||
+          Array.isArray(toolParams)
+        ) {
+          reject({ ret: 1, message: "params 必须是对象" });
+          return;
+        }
+
+        let payload = Object.assign({}, options, {
+          platform: _self.resolveDeepseekPlatform(options),
+          tool: toolName,
+          params: toolParams,
+        });
+
+        let urlId = "";
+        try {
+          urlId = WebTool.urlQuery(location.href, "id") || "";
+        } catch (e) { }
+        payload.documentId = options.documentId || urlId || "";
+        payload.recordId =
+          options.recordId ||
+          options.parentId ||
+          options.dataId ||
+          _self.getCurrentRecordId() ||
+          "";
+        payload.agentId = options.agentId || "";
+        payload.from = options.from || options.fromAccount || "";
+        payload.rootAccount = options.rootAccount || "";
+        if (!payload.from) {
+          try {
+            payload.from = WebTool.urlQuery(location.href, "from") || "";
+          } catch (e) { }
+        }
+
+        let attempts = 0;
+        const MAX_NETWORK_RETRY = 2;
+
+        const send = function () {
+          attempts++;
+
+          const callAdapter = function () {
+            if (
+              !_self.adapter ||
+              typeof _self.adapter.deepseekToolApi !== "function"
+            ) {
+              reject({
+                ret: 1,
+                message:
+                  "deepseekToolApi 适配器未初始化，请先调用 aigcInterface.init()",
+              });
+              return;
+            }
+
+            _self.adapter.deepseekToolApi(
+              payload,
+              function (dd) {
+                dd = dd || {};
+                if (dd.ret === 0) {
+                  resolve(dd.data || {});
+                  return;
+                }
+                if (dd.ret === 1) {
+                  _self._deepseekLoginAt = 0;
+                  _self.openLoginDialog(document.body);
+                  reject(dd);
+                  return;
+                }
+                if (dd.ret === 2) {
+                  _self.renderRechargeDialog();
+                  reject(dd);
+                  return;
+                }
+                reject(dd);
+              },
+              null,
+              function (err) {
+                if (attempts < MAX_NETWORK_RETRY) {
+                  setTimeout(send, 500 * attempts);
+                  return;
+                }
+                reject({
+                  ret: 3,
+                  message: "工具 API 网络请求失败",
+                  data: err,
+                });
+              }
+            );
+          };
+
+          _self.ensureDeepseekLogin(
+            options._loginChecked === true,
+            callAdapter,
+            reject
+          );
+        };
+
+        send();
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 联网搜索快捷方法。
+     *
+     * deepseekSearch("DeepSeek V4", { count: 5 });
+     * deepseekSearch({ query: "DeepSeek V4", count: 5, need_content: true });
+     */
+    deepseekSearch: function (query, options, callback, errCallback) {
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let params = Object.assign({}, options.params || {});
+      let paramKeys = ["count", "ori_question", "localization", "need_content"];
+      paramKeys.forEach(function (key) {
+        if (options[key] !== undefined) params[key] = options[key];
+      });
+      if (query && typeof query === "object") {
+        params = Object.assign(params, query);
+      } else {
+        params.query = query;
+      }
+
+      let callOptions = Object.assign({}, options);
+      delete callOptions.params;
+      return this.deepseekToolApi(
+        "search",
+        params,
+        callOptions,
+        callback,
+        errCallback
+      );
+    },
+
+    /**
+     * 网页读取快捷方法。
+     *
+     * deepseekFetch("https://example.com/article");
+     */
+    deepseekFetch: function (url, options, callback, errCallback) {
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let params = Object.assign({}, options.params || {}, { url: url });
+      let callOptions = Object.assign({}, options);
+      delete callOptions.params;
+      return this.deepseekToolApi(
+        "fetch",
+        params,
+        callOptions,
+        callback,
+        errCallback
+      );
+    },
+
+    stringifyDeepseekToolOutput: function (output) {
+      if (output === undefined || output === null) return "";
+      if (typeof output === "string") return output;
+      try {
+        return JSON.stringify(output);
+      } catch (e) {
+        return String(output);
+      }
+    },
+
+    sumDeepseekUsage: function (total, usage) {
+      total = total || {};
+      usage = usage || {};
+      total.prompt_tokens =
+        (Number(total.prompt_tokens) || 0) +
+        (Number(usage.prompt_tokens) || 0);
+      total.completion_tokens =
+        (Number(total.completion_tokens) || 0) +
+        (Number(usage.completion_tokens) || 0);
+      total.total_tokens =
+        (Number(total.total_tokens) || 0) + (Number(usage.total_tokens) || 0);
+      return total;
+    },
+
+    /**
+     * 注册一个本地工具（定义 + 执行函数）。
+     *
+     * registerDeepseekTool(
+     *   { name: "get_weather", description: "...", parameters: {...} },
+     *   function (args) { return { temperature: 24 }; }
+     * );
+     *
+     * 也支持工具对象自带 execute：
+     * registerDeepseekTool({ name: "...", parameters: {...}, execute: fn });
+     */
+    registerDeepseekTool: function (tool, handler) {
+      this._deepseekTools = this._deepseekTools || {};
+      this._deepseekHandlers = this._deepseekHandlers || {};
+
+      if (Array.isArray(tool)) {
+        let _self = this;
+        let names = [];
+        tool.forEach(function (item) {
+          let name = _self.registerDeepseekTool(item, handler);
+          if (name) names.push(name);
+        });
+        return names;
+      }
+
+      tool = tool || {};
+      let definition = null;
+      let name = "";
+
+      if (tool.type === "function" && (tool.function || tool.name)) {
+        definition = this.normalizeDeepseekTools([tool])[0];
+        name = definition.function.name;
+      } else if (!tool.type && tool.name) {
+        definition = this.normalizeDeepseekTools([tool])[0];
+        name = definition.function.name;
+      } else if (tool.type) {
+        // 内置工具（deepseek_web_search / deepseek_read_url）不需要本地 handler，
+        // 调用方直接在 options.tools 中声明即可。
+        return null;
+      } else {
+        throw new Error("工具定义缺少 name");
+      }
+
+      this._deepseekTools[name] = definition;
+
+      let fn =
+        typeof handler === "function"
+          ? handler
+          : typeof tool.execute === "function"
+            ? tool.execute
+            : typeof tool.handler === "function"
+              ? tool.handler
+              : null;
+      if (fn) this._deepseekHandlers[name] = fn;
+
+      return name;
+    },
+
+    unregisterDeepseekTool: function (name) {
+      if (this._deepseekTools) delete this._deepseekTools[name];
+      if (this._deepseekHandlers) delete this._deepseekHandlers[name];
+    },
+
+    clearDeepseekTools: function () {
+      this._deepseekTools = {};
+      this._deepseekHandlers = {};
+    },
+
+    getDeepseekToolDefinitions: function (names) {
+      this._deepseekTools = this._deepseekTools || {};
+      let keys = Array.isArray(names)
+        ? names
+        : Object.keys(this._deepseekTools);
+      let _self = this;
+      return keys
+        .filter(function (name) {
+          return Boolean(_self._deepseekTools[name]);
+        })
+        .map(function (name) {
+          return JSON.parse(JSON.stringify(_self._deepseekTools[name]));
+        });
+    },
+
+    getDeepseekToolHandlers: function () {
+      this._deepseekHandlers = this._deepseekHandlers || {};
+      return Object.assign({}, this._deepseekHandlers);
+    },
+
+    /**
+     * 多轮工具执行器：调用模型 -> 执行 tool_calls -> 回填 tool 消息 -> 再调用，
+     * 直到模型返回普通文本或达到 maxRounds。
+     *
+     * aigcInterface.deepseekToolRun(
+     *   "杭州天气如何？",
+     *   {
+     *     tools: [getWeatherTool],
+     *     handlers: { get_weather: (args) => ({ temperature: 24 }) },
+     *     maxRounds: 6
+     *   },
+     *   (result) => { result.content; result.messages; result.rounds; }
+     * );
+     */
+    deepseekToolRun: function (input, options, callback, errCallback) {
+      let _self = this;
+
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        let messages;
+        if (typeof input === "string") {
+          messages = [{ role: "user", content: input }];
+        } else if (Array.isArray(input)) {
+          messages = input.slice();
+        } else if (input && typeof input === "object") {
+          if (Array.isArray(input.messages)) messages = input.messages.slice();
+          else messages = _self.normalizeDeepseekMessages(input);
+        } else {
+          messages = [];
+        }
+
+        if (!messages.length) {
+          reject({ ret: 1, message: "input 不能为空" });
+          return;
+        }
+
+        let failed = false;
+        const fail = function (error) {
+          if (failed) return;
+          failed = true;
+          reject(error);
+        };
+
+        let maxRounds = Math.max(
+          1,
+          Math.min(Number(options.maxRounds) || 8, 20)
+        );
+
+        let tools;
+        try {
+          tools = options.tools
+            ? _self.normalizeDeepseekTools(options.tools)
+            : _self.getDeepseekToolDefinitions();
+        } catch (e) {
+          fail({ ret: 1, message: e.message });
+          return;
+        }
+
+        let handlers = Object.assign(
+          {},
+          _self.getDeepseekToolHandlers(),
+          options.handlers || {}
+        );
+
+        // 允许 options.tools 内联 execute / handler，且不把这些函数发给后端
+        (options.tools || []).forEach(function (tool) {
+          if (!tool || !tool.name) return;
+          let fn =
+            typeof tool.execute === "function"
+              ? tool.execute
+              : typeof tool.handler === "function"
+                ? tool.handler
+                : null;
+          if (fn && !handlers[tool.name]) handlers[tool.name] = fn;
+        });
+
+        let queryBase = Object.assign({}, options);
+        delete queryBase.tools;
+        delete queryBase.handlers;
+        delete queryBase.maxRounds;
+        delete queryBase.onRound;
+        delete queryBase.onToolResult;
+        delete queryBase.onFinish;
+        delete queryBase.messages;
+        queryBase.tools = tools;
+
+        let state = {
+          round: 0,
+          messages: messages,
+          usage: {
+            prompt_tokens: 0,
+            completion_tokens: 0,
+            total_tokens: 0,
+          },
+          roundUsage: [],
+          toolResults: [],
+          lastResult: null,
+        };
+
+        const finish = function (result, extra) {
+          if (failed) return;
+          let output = Object.assign(
+            {},
+            result || {},
+            {
+              messages: state.messages,
+              rounds: state.round,
+              usage: state.usage,
+              roundUsage: state.roundUsage,
+              toolResults: state.toolResults,
+            },
+            extra || {}
+          );
+          if (typeof options.onFinish === "function") {
+            try {
+              options.onFinish(output);
+            } catch (e) {
+              console.warn("deepseekToolRun onFinish error:", e);
+            }
+          }
+          resolve(output);
+        };
+
+        const nextRound = function () {
+          if (failed) return;
+          if (state.round >= maxRounds) {
+            let last = state.lastResult || {};
+            finish(
+              {
+                content: last.content || "",
+                finishReason: "max_rounds",
+                lastResult: last,
+              },
+              { maxRoundsReached: true }
+            );
+            return;
+          }
+
+          state.round++;
+          let query = Object.assign({}, queryBase, {
+            messages: state.messages,
+          });
+          if (state.round > 1) query._loginChecked = true;
+
+          _self.deepseekToolCall(
+            query,
+            function (result) {
+              state.lastResult = result;
+              state.messages.push(result.message);
+              state.usage = _self.sumDeepseekUsage(
+                state.usage,
+                result.usage
+              );
+              state.roundUsage.push(result.usage || {});
+
+              if (typeof options.onRound === "function") {
+                try {
+                  options.onRound(result, state.round);
+                } catch (e) {
+                  console.warn("deepseekToolRun onRound error:", e);
+                }
+              }
+
+              if (!result.toolCalls.length) {
+                finish(result);
+                return;
+              }
+
+              let remaining = result.toolCalls.length;
+              let toolMessages = new Array(remaining);
+
+              const settle = function (call, index, output, error) {
+                if (failed) return;
+                let text = error
+                  ? _self.stringifyDeepseekToolOutput({
+                    error: error.message || String(error),
+                  })
+                  : _self.stringifyDeepseekToolOutput(output);
+
+                toolMessages[index] = {
+                  role: "tool",
+                  tool_call_id: call.id,
+                  content: text,
+                };
+                state.toolResults.push({
+                  id: call.id,
+                  name: call.name,
+                  arguments: call.arguments,
+                  output: text,
+                  error: error ? String(error.message || error) : "",
+                });
+
+                if (typeof options.onToolResult === "function") {
+                  try {
+                    options.onToolResult(call, text, error);
+                  } catch (e) {
+                    console.warn("deepseekToolRun onToolResult error:", e);
+                  }
+                }
+
+                if (--remaining === 0) {
+                  state.messages = state.messages.concat(toolMessages);
+                  nextRound();
+                }
+              };
+
+              result.toolCalls.forEach(function (call, index) {
+                let handler = handlers[call.name];
+
+                if (call.argumentsValid === false) {
+                  settle(
+                    call,
+                    index,
+                    null,
+                    new Error(
+                      "工具参数 JSON 解析失败：" +
+                      (call.argumentsError || call.argumentsText)
+                    )
+                  );
+                  return;
+                }
+                if (typeof handler !== "function") {
+                  let error = new Error(
+                    "未注册工具：" + (call.name || "(anonymous)")
+                  );
+                  if (options.throwOnMissingTool) {
+                    fail({ ret: 1, message: error.message, data: call });
+                    return;
+                  }
+                  settle(call, index, null, error);
+                  return;
+                }
+
+                let ret;
+                try {
+                  ret = handler(call.arguments || {}, {
+                    id: call.id,
+                    name: call.name,
+                    result: result,
+                    messages: state.messages,
+                  });
+                } catch (e) {
+                  settle(call, index, null, e);
+                  return;
+                }
+
+                Promise.resolve(ret).then(
+                  function (output) {
+                    settle(call, index, output, null);
+                  },
+                  function (error) {
+                    settle(call, index, null, error);
+                  }
+                );
+              });
+            },
+            fail
+          );
+        };
+
+        nextRound();
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 列出服务端已注册的工具平台（不包含地址与密钥）。
+     */
+    listDeepseekPlatforms: function (callback, errCallback) {
+      let _self = this;
+      let execute = function (resolve, reject) {
+        if (
+          !_self.adapter ||
+          typeof _self.adapter.deepseekToolPlatforms !== "function"
+        ) {
+          reject({
+            ret: 1,
+            message:
+              "deepseekToolPlatforms 适配器未初始化，请先调用 aigcInterface.init()",
+          });
+          return;
+        }
+        _self.adapter.deepseekToolPlatforms(
+          {},
+          function (dd) {
+            dd = dd || {};
+            if (dd.ret === 0) resolve(dd.data || {});
+            else reject(dd);
+          },
+          null,
+          function (err) {
+            reject({ ret: 3, message: "获取平台列表失败", data: err });
+          }
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * Fish Audio 通用请求：登录态检查 + 登录 / 充值分支 + 一次网络重试。
+     */
+    _fishAudioRequest: function (adapterName, payload, options, resolve, reject) {
+      let _self = this;
+      let attempts = 0;
+      const MAX_NETWORK_RETRY = 2;
+      options = options || {};
+
+      const send = function () {
+        attempts += 1;
+
+        const callAdapter = function () {
+          if (
+            !_self.adapter ||
+            typeof _self.adapter[adapterName] !== "function"
+          ) {
+            reject({
+              ret: 3,
+              code: "ADAPTER_MISSING",
+              message:
+                "Fish Audio 适配器未初始化，请先调用 aigcInterface.init()",
+            });
+            return;
+          }
+
+          _self.adapter[adapterName](
+            payload,
+            function (dd) {
+              dd = dd || {};
+              if (dd.ret === 0) {
+                resolve(dd.data || {});
+                return;
+              }
+              if (dd.ret === 1 && (!dd.code || dd.code === "LOGIN_REQUIRED")) {
+                _self._deepseekLoginAt = 0;
+                _self.openLoginDialog(document.body);
+                reject(dd);
+                return;
+              }
+              if (dd.ret === 2) {
+                _self.renderRechargeDialog();
+                reject(dd);
+                return;
+              }
+              reject(dd);
+            },
+            null,
+            function (err) {
+              if (attempts < MAX_NETWORK_RETRY) {
+                setTimeout(send, 500 * attempts);
+                return;
+              }
+              reject({
+                ret: 3,
+                code: "FISH_NETWORK",
+                message: "Fish Audio 网络请求失败",
+                data: err,
+              });
+            }
+          );
+        };
+
+        if (options._loginChecked === true) {
+          callAdapter();
+          return;
+        }
+        _self.ensureDeepseekLogin(false, callAdapter, reject);
+      };
+
+      send();
+    },
+
+    /**
+     * Fish Audio 公开配置（是否可用、模型、格式、上传上限、计费口径）。
+     */
+    fishAudioConfig: function (callback, errCallback) {
+      let _self = this;
+      let execute = function (resolve, reject) {
+        if (!_self.adapter || typeof _self.adapter.fishAudioConfig !== "function") {
+          reject({
+            ret: 3,
+            code: "ADAPTER_MISSING",
+            message:
+              "Fish Audio 适配器未初始化，请先调用 aigcInterface.init()",
+          });
+          return;
+        }
+        _self.adapter.fishAudioConfig(
+          {},
+          function (dd) {
+            dd = dd || {};
+            if (dd.ret === 0) resolve(dd.data || {});
+            else reject(dd);
+          },
+          null,
+          function (err) {
+            reject({
+              ret: 3,
+              code: "FISH_NETWORK",
+              message: "获取 Fish Audio 配置失败",
+              data: err,
+            });
+          }
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 语音合成（TTS）。
+     *
+     * aigcInterface.fishAudioTts(
+     *   "你好，欢迎使用 Fish Audio。",
+     *   { referenceId: "音色ID", format: "mp3", model: "s2.1-pro" },
+     *   (data) => { data.audio }  // data:audio/mpeg;base64,...
+     * );
+     *
+     * 也支持第一个参数直接传完整对象：
+     *   fishAudioTts({ text, referenceId, format })
+     */
+    fishAudioTts: function (text, options, callback, errCallback) {
+      let _self = this;
+
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        let payload = {};
+        if (text && typeof text === "object" && !(text instanceof Blob)) {
+          payload = Object.assign({}, text, options);
+        } else {
+          payload = Object.assign({}, options, { text: text });
+        }
+        delete payload._loginChecked;
+
+        _self._fishAudioRequest(
+          "fishAudioTts",
+          payload,
+          options,
+          resolve,
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 语音识别（ASR）。
+     *
+     * audio 可以是 File / Blob（浏览器录音或上传），也可以是 base64 / data URL 字符串：
+     *   fishAudioAsr(file, { model: "transcribe-1-pro", language: "zh" }, (data) => {
+     *     data.text / data.duration / data.segments / data.speakerTurns
+     *   });
+     */
+    fishAudioAsr: function (audio, options, callback, errCallback) {
+      let _self = this;
+
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        let form = new FormData();
+        const isFile =
+          typeof Blob !== "undefined" &&
+          (audio instanceof Blob ||
+            (audio && audio.constructor && audio.constructor.name === "File"));
+
+        if (isFile) {
+          form.append(
+            "file",
+            audio,
+            audio.name || "audio." + (options.format || "mp3")
+          );
+        } else if (typeof audio === "string" && audio.trim()) {
+          form.append("audioBase64", audio.trim());
+        } else {
+          reject({
+            ret: 4,
+            code: "AUDIO_REQUIRED",
+            message: "请传入音频 File / Blob，或 base64 / data URL 字符串",
+          });
+          return;
+        }
+
+        const fields = [
+          "model",
+          "language",
+          "ignoreTimestamps",
+          "tagAudioEvents",
+          "diarize",
+          "numSpeakers",
+          "minSpeakers",
+          "maxSpeakers",
+          "documentId",
+          "recordId",
+          "agentId",
+          "from",
+          "rootAccount",
+        ];
+        fields.forEach(function (key) {
+          if (options[key] !== undefined && options[key] !== null) {
+            form.append(key, String(options[key]));
+          }
+        });
+
+        _self._fishAudioRequest(
+          "fishAudioAsr",
+          form,
+          options,
+          resolve,
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 声音克隆：上传一段干净音频，得到可复用的音色 ID。
+     *
+     *   fishAudioCloneVoice(file, { title: "我的声音", text: "样本的文字内容" })
+     *     .then((data) => { data.voice.modelId });
+     *
+     * options.text 是样本的准确转写（可留空，由 Fish 自动识别）。
+     */
+    fishAudioCloneVoice: function (file, options, callback, errCallback) {
+      let _self = this;
+
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        const isFile =
+          typeof Blob !== "undefined" &&
+          (file instanceof Blob ||
+            (file && file.constructor && file.constructor.name === "File"));
+        if (!isFile) {
+          reject({
+            ret: 4,
+            code: "AUDIO_REQUIRED",
+            message: "请传入音频 File / Blob（建议 10 ~ 30 秒、单人、无背景音乐）",
+          });
+          return;
+        }
+
+        const title = String(options.title || options.name || "").trim();
+        if (!title) {
+          reject({
+            ret: 4,
+            code: "TITLE_REQUIRED",
+            message: "声音克隆需要 title",
+          });
+          return;
+        }
+
+        let form = new FormData();
+        form.append("file", file, file.name || "reference.wav");
+        form.append("title", title);
+
+        [
+          "description",
+          "text",
+          "visibility",
+          "trainMode",
+          "documentId",
+          "recordId",
+          "agentId",
+          "from",
+          "rootAccount",
+        ].forEach(function (key) {
+          if (options[key] !== undefined && options[key] !== null) {
+            form.append(key, String(options[key]));
+          }
+        });
+
+        if (Array.isArray(options.tags)) {
+          form.append("tags", options.tags.join(","));
+        } else if (options.tags !== undefined && options.tags !== null) {
+          form.append("tags", String(options.tags));
+        }
+        ["enhanceAudioQuality", "generateSample"].forEach(function (key) {
+          if (options[key] !== undefined && options[key] !== null) {
+            form.append(key, options[key] ? "true" : "false");
+          }
+        });
+
+        _self._fishAudioRequest(
+          "fishAudioCloneVoice",
+          form,
+          options,
+          resolve,
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 当前账号的音色列表。
+     *   fishAudioListVoices({ page: 1, pageSize: 20, q: "旁白", refresh: true })
+     */
+    fishAudioListVoices: function (options, callback, errCallback) {
+      let _self = this;
+
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        let query = {};
+        ["page", "pageSize", "q", "refresh"].forEach(function (key) {
+          if (options[key] !== undefined && options[key] !== null) {
+            query[key] = options[key];
+          }
+        });
+        _self._fishAudioRequest(
+          "fishAudioListVoices",
+          query,
+          options,
+          resolve,
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 读取并刷新单个音色状态（训练中的音色可用它轮询）。
+     */
+    fishAudioGetVoice: function (id, options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        const modelId =
+          id && typeof id === "object" ? id.id || id.modelId : id;
+        _self._fishAudioRequest(
+          "fishAudioGetVoice",
+          { id: modelId },
+          options,
+          resolve,
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 修改音色标题 / 描述 / 可见性。
+     *   fishAudioUpdateVoice(id, { title: "新名字", visibility: "unlist" })
+     */
+    fishAudioUpdateVoice: function (id, options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        let payload = Object.assign({}, options);
+        payload.id = id && typeof id === "object" ? id.id || id.modelId : id;
+        delete payload._loginChecked;
+        _self._fishAudioRequest(
+          "fishAudioUpdateVoice",
+          payload,
+          options,
+          resolve,
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 删除音色（同时删除 Fish Audio 上的模型与本地记录）。
+     */
+    fishAudioDeleteVoice: function (id, options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        const modelId =
+          id && typeof id === "object" ? id.id || id.modelId : id;
+        _self._fishAudioRequest(
+          "fishAudioDeleteVoice",
+          { id: modelId },
+          options,
+          resolve,
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 合成并直接播放，返回 { audio, element, data }。
+     */
+    fishAudioPlay: function (text, options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+
+      let execute = function (resolve, reject) {
+        _self.fishAudioTts(text, options).then(
+          function (data) {
+            if (!data || !data.audio) {
+              reject({ ret: 3, message: "没有可播放的音频" });
+              return;
+            }
+            try {
+              let element = new Audio(data.audio);
+              element.play().catch(function () {});
+              resolve({ audio: data.audio, element: element, data: data });
+            } catch (e) {
+              reject({ ret: 3, message: "播放失败", data: e });
+            }
+          },
+          reject
+        );
+      };
+
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * MiniMax 通用请求：登录态检查 + 登录分支 + 一次网络重试。
+     */
+    _miniMaxVoiceRequest: function (adapterName, payload, options, resolve, reject) {
+      let _self = this;
+      let attempts = 0;
+      const MAX_NETWORK_RETRY = 2;
+      options = options || {};
+      /* listVoices 只是拉取音色列表，属于浏览作品时的后台请求。
+         分享页（isShare=true）匿名访问不能因为它弹出登录框；
+         真正的配音 / 复刻动作仍会走 ensureDeepseekLogin 正常提示登录。 */
+      const silentLogin =
+        options.silent === true || adapterName === "miniMaxVoiceListVoices";
+
+      const send = function () {
+        attempts += 1;
+        const callAdapter = function () {
+          if (
+            !_self.adapter ||
+            typeof _self.adapter[adapterName] !== "function"
+          ) {
+            reject({
+              ret: 3,
+              code: "ADAPTER_MISSING",
+              message:
+                "MiniMax 音色适配器未初始化，请先调用 aigcInterface.init()",
+            });
+            return;
+          }
+          _self.adapter[adapterName](
+            payload,
+            function (dd) {
+              dd = dd || {};
+              if (dd.ret === 0) {
+                resolve(dd.data || {});
+                return;
+              }
+              if (dd.ret === 1) {
+                _self._deepseekLoginAt = 0;
+                if (!silentLogin) _self.openLoginDialog(document.body);
+                reject(dd);
+                return;
+              }
+              reject(dd);
+            },
+            null,
+            function (err) {
+              if (attempts < MAX_NETWORK_RETRY) {
+                setTimeout(send, 500 * attempts);
+                return;
+              }
+              reject({
+                ret: 3,
+                code: "MINIMAX_NETWORK",
+                message: "MiniMax 网络请求失败",
+                data: err,
+              });
+            }
+          );
+        };
+        if (options._loginChecked === true || silentLogin) callAdapter();
+        else _self.ensureDeepseekLogin(false, callAdapter, reject);
+      };
+      send();
+    },
+
+    /**
+     * MiniMax 公开配置。
+     */
+    miniMaxVoiceConfig: function (callback, errCallback) {
+      let _self = this;
+      let execute = function (resolve, reject) {
+        if (!_self.adapter || typeof _self.adapter.miniMaxVoiceConfig !== "function") {
+          reject({
+            ret: 3,
+            code: "ADAPTER_MISSING",
+            message: "MiniMax 音色适配器未初始化，请先调用 aigcInterface.init()",
+          });
+          return;
+        }
+        _self.adapter.miniMaxVoiceConfig(
+          {},
+          function (dd) {
+            dd = dd || {};
+            if (dd.ret === 0) resolve(dd.data || {});
+            else reject(dd);
+          },
+          null,
+          function (err) {
+            reject({
+              ret: 3,
+              code: "MINIMAX_NETWORK",
+              message: "获取 MiniMax 配置失败",
+              data: err,
+            });
+          }
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 快速复刻音色。
+     *
+     * aigcInterface.miniMaxVoiceCloneVoice(file, { title, description }, cb)
+     * 返回 { voice: { voiceId, title, ... } }
+     */
+    miniMaxVoiceCloneVoice: function (file, options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+
+      let execute = function (resolve, reject) {
+        const isFile =
+          typeof Blob !== "undefined" &&
+          (file instanceof Blob ||
+            (file && file.constructor && file.constructor.name === "File"));
+        if (!isFile) {
+          reject({
+            ret: 4,
+            code: "AUDIO_REQUIRED",
+            message: "请传入音频 File / Blob（10 秒 ~ 5 分钟，mp3 / m4a / wav）",
+          });
+          return;
+        }
+        const title = String(options.title || options.name || "").trim();
+        if (!title) {
+          reject({ ret: 4, code: "TITLE_REQUIRED", message: "音色复刻需要 title" });
+          return;
+        }
+        let form = new FormData();
+        form.append("file", file, file.name || "reference.wav");
+        form.append("title", title);
+        [
+          "description",
+          "model",
+          "needNoiseReduction",
+          "needVolumeNormalization",
+          "documentId",
+          "recordId",
+        ].forEach(function (key) {
+          if (options[key] !== undefined && options[key] !== null) {
+            form.append(key, String(options[key]));
+          }
+        });
+        _self._miniMaxVoiceRequest(
+          "miniMaxVoiceCloneVoice",
+          form,
+          options,
+          resolve,
+          reject
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 当前账号的 MiniMax 克隆音色。
+     *   miniMaxVoiceListVoices({ includeRemote: true })
+     */
+    miniMaxVoiceListVoices: function (options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+      let execute = function (resolve, reject) {
+        let query = {};
+        ["page", "pageSize", "q", "includeRemote"].forEach(function (key) {
+          if (options[key] !== undefined && options[key] !== null) {
+            query[key] = options[key];
+          }
+        });
+        _self._miniMaxVoiceRequest(
+          "miniMaxVoiceListVoices",
+          query,
+          options,
+          resolve,
+          reject
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 手动导入 MiniMax 控制台已有的 voice_id。
+     *   miniMaxVoiceImportVoice({ voiceId: "xxx", title: "我的声音" })
+     */
+    miniMaxVoiceImportVoice: function (payload, callback, errCallback) {
+      let _self = this;
+      if (typeof payload === "function") {
+        errCallback = callback;
+        callback = payload;
+        payload = {};
+      }
+      payload = payload || {};
+      let execute = function (resolve, reject) {
+        let body = {
+          voiceId: payload.voiceId || payload.id || "",
+          title: payload.title || payload.name || ""
+        };
+        _self._miniMaxVoiceRequest(
+          "miniMaxVoiceImportVoice",
+          body,
+          payload,
+          resolve,
+          reject
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 删除克隆音色。
+     */
+    miniMaxVoiceDeleteVoice: function (voiceId, options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+      let execute = function (resolve, reject) {
+        const id =
+          voiceId && typeof voiceId === "object"
+            ? voiceId.voiceId || voiceId.id
+            : voiceId;
+        _self._miniMaxVoiceRequest(
+          "miniMaxVoiceDeleteVoice",
+          { voiceId: id },
+          options,
+          resolve,
+          reject
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * MiniMax 语音合成。
+     *
+     * miniMaxVoiceTts("你好", { voiceId: "female-chengshu" }, cb)
+     * 也支持第一个参数直接传完整对象。
+     */
+    miniMaxVoiceTts: function (text, options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+      let execute = function (resolve, reject) {
+        let payload = {};
+        if (text && typeof text === "object" && !(text instanceof Blob)) {
+          payload = Object.assign({}, text, options);
+        } else {
+          payload = Object.assign({}, options, { text: text });
+        }
+        delete payload._loginChecked;
+        _self._miniMaxVoiceRequest(
+          "miniMaxVoiceTts",
+          payload,
+          options,
+          resolve,
+          reject
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
+    /**
+     * 连通性诊断。
+     */
+    miniMaxVoiceDiagnose: function (options, callback, errCallback) {
+      let _self = this;
+      if (typeof options === "function") {
+        errCallback = callback;
+        callback = options;
+        options = {};
+      }
+      options = options || {};
+      let execute = function (resolve, reject) {
+        let query = {};
+        if (options.tts !== undefined) query.tts = options.tts;
+        _self._miniMaxVoiceRequest(
+          "miniMaxVoiceDiagnose",
+          query,
+          options,
+          resolve,
+          reject
+        );
+      };
+      return this._handleCompatibility(execute, callback, errCallback);
+    },
+
     /**
      * 流式请求并带有打字机渲染效果
      * @param {Object} query 请求参数
      * @param {Object} options 配置与回调
+     *   - onMessage(responseText, delta, reasoningText)：正文增量
+     *   - onReasoning(reasoningText, delta)：模型思考内容（reasoning_content）增量，
+     *     在正文开始前就会推送，等待页可据此动态展示「它正在想什么」
+     *   - onTypingFinished(responseText, reasoningText)
      */
     streamRequest: async (
       query,
@@ -1650,17 +3776,25 @@ ${typeof json0.example === "object"
         immediateFinish = false,
         maxQueueThreshold = 100,
         onMessage = () => { },
+        onReasoning = () => { },
         onStreamFinished = () => { },
         onTypingFinished = () => { },
+        onRecordId = () => { },
         onError = () => { },
         onAction = () => { },
       } = {}
     ) => {
+      // 新一轮生成开始，先清掉上一轮的作品记录 id；
+      // 服务端会马上把本轮记录 id 通过 SSE 发回来。
+      if (window.aigcInterface && window.aigcInterface.setCurrentRecordId) {
+        window.aigcInterface.setCurrentRecordId("");
+      }
       // ---------- 局部状态（每次调用独立） ----------
       let isStreamFinished = false;
       let isTypingFinished = false; // 防止重复触发结束回调
       let responseText = "";
       let fullContent = "";
+      let reasoningText = ""; // 累积模型思考内容，正文开始前只有它在增长
       let typewriterTimer = null; // 改为局部变量，避免实例冲突
       const typewriterQueue = [];
       let typingStart = false;
@@ -1676,11 +3810,11 @@ ${typeof json0.example === "object"
           const remaining = typewriterQueue.join("");
           responseText += remaining;
           typewriterQueue.length = 0;
-          onMessage(responseText, remaining);
+          onMessage(responseText, remaining, reasoningText);
         }
         if (!isTypingFinished) {
           isTypingFinished = true;
-          onTypingFinished(responseText);
+          onTypingFinished(responseText, reasoningText);
         }
         typingStart = false; // 允许下次重新启动（如有必要）
       };
@@ -1704,14 +3838,14 @@ ${typeof json0.example === "object"
             }
             const chars = typewriterQueue.splice(0, step).join("");
             responseText += chars;
-            onMessage(responseText, chars);
+            onMessage(responseText, chars, reasoningText);
           } else {
             if (isStreamFinished) {
               clearInterval(typewriterTimer);
               typewriterTimer = null;
               if (!isTypingFinished) {
                 isTypingFinished = true;
-                onTypingFinished(responseText);
+                onTypingFinished(responseText, reasoningText);
               }
               typingStart = false;
             }
@@ -1749,12 +3883,34 @@ ${typeof json0.example === "object"
             if (trimmed.startsWith("data: ")) {
               try {
                 const data = JSON.parse(trimmed.replace(/^data:\s*/, ""));
+                if (data.recordId) {
+                  if (
+                    window.aigcInterface &&
+                    window.aigcInterface.setCurrentRecordId
+                  ) {
+                    window.aigcInterface.setCurrentRecordId(data.recordId);
+                  }
+                  try {
+                    onRecordId(data.recordId);
+                  } catch (e) {
+                    // 回调异常不影响流读取
+                  }
+                }
                 if (data.content) {
                   fullContent += data.content;
                   typewriterQueue.push(...data.content.split(""));
                   startTypewriter();
                 }
-                // reasoning_content 已移除（未使用）
+                // 模型的思考过程（reasoning_content）：正文之前先到，
+                // 单独推给调用方，等待页可以边收边展示，而不是干等进度条。
+                if (data.reasoning_content) {
+                  reasoningText += data.reasoning_content;
+                  try {
+                    onReasoning(reasoningText, data.reasoning_content);
+                  } catch (e) {
+                    // 回调异常不影响流读取
+                  }
+                }
               } catch (e) {
                 // 忽略解析错误
               }
@@ -1801,7 +3957,7 @@ ${typeof json0.example === "object"
                 // 队列已空，直接结束打字
                 if (!isTypingFinished) {
                   isTypingFinished = true;
-                  onTypingFinished(responseText);
+                  onTypingFinished(responseText, reasoningText);
                 }
               } else {
                 // 队列非空，确保打字机正在运行
@@ -1855,10 +4011,10 @@ ${typeof json0.example === "object"
               const remaining = typewriterQueue.join("");
               responseText += remaining;
               typewriterQueue.length = 0;
-              onMessage(responseText, remaining);
+              onMessage(responseText, remaining, reasoningText);
             }
             isTypingFinished = true;
-            onTypingFinished(responseText);
+            onTypingFinished(responseText, reasoningText);
           }
           typingStart = false;
         }
@@ -2208,6 +4364,18 @@ ${typeof json0.example === "object"
         }
       };
 
+      // sessionStorage.agentInput 是一次性输入：handleAgentInput 一经调用就先取出并清空，
+      // 哪怕后续 URL 取数异步失败 / 参数解析异常，也不会把旧描述残留给下一个应用复用。
+      let pendingAgentInput = "";
+      try {
+        pendingAgentInput = sessionStorage.agentInput || "";
+        if (pendingAgentInput) {
+          sessionStorage.removeItem("agentInput");
+        }
+      } catch (e) {
+        pendingAgentInput = "";
+      }
+
       // 父窗口通过 postMessage 传递输入（URL / 跨域 skill 场景）。
       // settled 保证「URL 参数 / localStorage / postMessage」三者只触发一次回调。
       let settled = false;
@@ -2220,11 +4388,11 @@ ${typeof json0.example === "object"
         }
       };
 
-      // 将 localStorage.agentInput 追加到输入末尾，以 "\n-----\n" 分隔（一次性消费后清空）
+      // 将已取出的 sessionStorage.agentInput 追加到输入末尾，以 "\n-----\n" 分隔（只消费一次）
       const appendAgentInput = (value) => {
-        const agentInput = localStorage.agentInput;
-        if (!agentInput) return value;
-        localStorage.agentInput = "";
+        if (!pendingAgentInput) return value;
+        const agentInput = pendingAgentInput;
+        pendingAgentInput = "";
         return value + "\n-----\n" + agentInput;
       };
 
@@ -2296,6 +4464,7 @@ ${typeof json0.example === "object"
                 }
               });
               if (t && t.length !== 0) {
+                
                 finish(appendAgentInput(JSON.stringify(t)));
               }
             } catch (e) {
@@ -2308,9 +4477,9 @@ ${typeof json0.example === "object"
       } else if (input) {
         finish(appendAgentInput(input));
       } else {
-        const agentInput = localStorage.agentInput;
+        const agentInput = pendingAgentInput;
         if (agentInput) {
-          localStorage.agentInput = "";
+          pendingAgentInput = "";
           finish(agentInput, true);
         }
         // 否则保持监听，等待父窗口 postMessage 送达
@@ -2686,6 +4855,8 @@ ${typeof json0.example === "object"
         outputPrice: sParams.outputPrice,
       };
 
+
+
       this.adapter.publishPptItem(options, (tData) => {
         console.log("tData of publishPptItem: ", tData);
         if (tData.ret === 0 || tData.code === 0) {
@@ -2836,9 +5007,192 @@ ${typeof json0.example === "object"
             params.callback(app);
           }
         },
-        type
+        type,
+        params.cache === true
+          ? { cache: true, ttl: params.cacheTtl }
+          : undefined
       );
     },
   };
-  window.aigcRequest = aigcInterface.request;
+  window.aigcRequest = aigcInterface.request.bind(aigcInterface);
+
+  // DeepSeek 工具 API 的便捷命名空间（等价于 aigcInterface.deepseek*）
+  window.deepseekTool = {
+    call: function (query, callback, errCallback) {
+      return aigcInterface.deepseekToolCall(query, callback, errCallback);
+    },
+    run: function (input, options, callback, errCallback) {
+      return aigcInterface.deepseekToolRun(input, options, callback, errCallback);
+    },
+    api: function (tool, params, options, callback, errCallback) {
+      return aigcInterface.deepseekToolApi(
+        tool,
+        params,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    search: function (query, options, callback, errCallback) {
+      return aigcInterface.deepseekSearch(query, options, callback, errCallback);
+    },
+    fetch: function (url, options, callback, errCallback) {
+      return aigcInterface.deepseekFetch(url, options, callback, errCallback);
+    },
+    register: function (tool, handler) {
+      return aigcInterface.registerDeepseekTool(tool, handler);
+    },
+    platforms: function (callback, errCallback) {
+      return aigcInterface.listDeepseekPlatforms(callback, errCallback);
+    },
+  };
+
+  // Fish Audio 语音能力便捷命名空间（等价于 aigcInterface.fishAudio*）
+  //   fishAudio.tts("你好", { format: "mp3" })
+  //   fishAudio.asr(file)
+  //   fishAudio.clone(file, { title: "我的声音" })
+  window.fishAudio = {
+    config: function (callback, errCallback) {
+      return aigcInterface.fishAudioConfig(callback, errCallback);
+    },
+    tts: function (text, options, callback, errCallback) {
+      return aigcInterface.fishAudioTts(
+        text,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    speak: function (text, options, callback, errCallback) {
+      return aigcInterface.fishAudioTts(
+        text,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    play: function (text, options, callback, errCallback) {
+      return aigcInterface.fishAudioPlay(
+        text,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    asr: function (audio, options, callback, errCallback) {
+      return aigcInterface.fishAudioAsr(
+        audio,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    transcribe: function (audio, options, callback, errCallback) {
+      return aigcInterface.fishAudioAsr(
+        audio,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    clone: function (file, options, callback, errCallback) {
+      return aigcInterface.fishAudioCloneVoice(
+        file,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    voices: function (options, callback, errCallback) {
+      return aigcInterface.fishAudioListVoices(
+        options,
+        callback,
+        errCallback
+      );
+    },
+    voice: function (id, options, callback, errCallback) {
+      return aigcInterface.fishAudioGetVoice(
+        id,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    update: function (id, options, callback, errCallback) {
+      return aigcInterface.fishAudioUpdateVoice(
+        id,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    remove: function (id, options, callback, errCallback) {
+      return aigcInterface.fishAudioDeleteVoice(
+        id,
+        options,
+        callback,
+        errCallback
+      );
+    },
+  };
+
+  // MiniMax 音色复刻 / 合成便捷命名空间
+  window.miniMaxVoice = {
+    config: function (callback, errCallback) {
+      return aigcInterface.miniMaxVoiceConfig(callback, errCallback);
+    },
+    clone: function (file, options, callback, errCallback) {
+      return aigcInterface.miniMaxVoiceCloneVoice(
+        file,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    voices: function (options, callback, errCallback) {
+      return aigcInterface.miniMaxVoiceListVoices(
+        options,
+        callback,
+        errCallback
+      );
+    },
+    importVoice: function (payload, callback, errCallback) {
+      return aigcInterface.miniMaxVoiceImportVoice(
+        payload,
+        callback,
+        errCallback
+      );
+    },
+    remove: function (id, options, callback, errCallback) {
+      return aigcInterface.miniMaxVoiceDeleteVoice(
+        id,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    tts: function (text, options, callback, errCallback) {
+      return aigcInterface.miniMaxVoiceTts(
+        text,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    speak: function (text, options, callback, errCallback) {
+      return aigcInterface.miniMaxVoiceTts(
+        text,
+        options,
+        callback,
+        errCallback
+      );
+    },
+    diagnose: function (options, callback, errCallback) {
+      return aigcInterface.miniMaxVoiceDiagnose(
+        options,
+        callback,
+        errCallback
+      );
+    },
+  };
 })();

@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#fcfaf3">
+  <title>工作台 · TransWeb 应用助手</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon.ico">
+  <link rel="stylesheet" href="/common/site.css">
+  <link rel="stylesheet" href="/workspace.css">
+</head>
+<body class="wa-body">
+  <header class="wa-header">
+    <div class="wa-header__inner">
+      <a class="wa-brand" href="/workspace.html#home" aria-label="TransWeb 应用助手工作台">
+        <span class="wa-brand__mark" aria-hidden="true">TW</span>
+        <span class="wa-brand__copy">
+          <strong>TransWeb 应用助手</strong>
+          <small>AI 辅助创作的工具与作品</small>
+        </span>
+      </a>
+      <nav class="wa-nav" aria-label="工作台导航">
+        <a href="#home" data-wa-nav="home">工作台</a>
+        <a href="#tools" data-wa-nav="tools">工具</a>
+        <a href="#works" data-wa-nav="works">作品</a>
+        <a href="#connect" data-wa-nav="connect">连接 AI</a>
+      </nav>
+      <div class="wa-account" id="waAccount" aria-live="polite">正在确认登录状态…</div>
+    </div>
+  </header>
+
+  <main class="wa-shell" id="waMain">
+    <section class="wa-login" id="waLogin" hidden>
+      <p class="wa-eyebrow">TRANSWEB · APP ASSISTANT</p>
+      <h1>先登录，再开始管理你的工具与作品</h1>
+      <p id="waLoginMessage">工作台使用当前 TransWeb 账号的登录态。请先在首页登录，然后刷新这个页面。</p>
+      <div class="wa-login__actions">
+        <a class="wa-btn wa-btn--primary" href="/">去首页登录</a>
+        <button class="wa-btn" id="waLoginRetry" type="button">重新检查</button>
+      </div>
+    </section>
+
+    <div id="waApp" hidden>
+      <section class="wa-view" data-wa-view="home" hidden>
+        <div class="wa-page-head">
+          <div>
+            <p class="wa-eyebrow">WORKBENCH</p>
+            <h1 id="waGreeting">工作台</h1>
+            <p class="wa-lede">用自然语言创建工具、运行工具，并继续迭代留下的作品。</p>
+          </div>
+        </div>
+
+        <section class="wa-create-card" aria-labelledby="waCreateTitle">
+          <div class="wa-create-card__head">
+            <div>
+              <p class="wa-eyebrow">CREATE A TOOL</p>
+              <h2 id="waCreateTitle">描述一个你想反复使用的工具</h2>
+              <p>先说明它解决什么问题、输入什么、产出什么。新工具只会生成草稿，不会自动发布。</p>
+            </div>
+          </div>
+          <label class="wa-label" for="waCreateRequest">工具需求</label>
+          <textarea id="waCreateRequest" class="wa-textarea" rows="4"
+            placeholder="例如：做一个把会议记录整理成带负责人和行动项的会议纪要工具。"></textarea>
+          <div class="wa-form-row">
+            <input id="waCreateName" class="wa-input" type="text" maxlength="120"
+              placeholder="工具名称（可选）" aria-label="工具名称（可选）">
+            <button class="wa-btn wa-btn--primary" id="waCreateBtn" type="button">生成工具草稿</button>
+          </div>
+        </section>
+
+        <div class="wa-home-grid">
+          <section class="wa-panel">
+            <div class="wa-panel__head">
+              <h2>最近工具</h2>
+              <a href="#tools" class="wa-text-link">查看全部</a>
+            </div>
+            <div id="waHomeTools" class="wa-mini-list"></div>
+          </section>
+          <section class="wa-panel">
+            <div class="wa-panel__head">
+              <h2>最近作品</h2>
+              <a href="#works" class="wa-text-link">查看全部</a>
+            </div>
+            <div id="waHomeWorks" class="wa-mini-list"></div>
+          </section>
+        </div>
+      </section>
+
+      <section class="wa-view" data-wa-view="tools" hidden>
+        <div class="wa-page-head">
+          <div>
+            <p class="wa-eyebrow">TOOLS</p>
+            <h1>工具</h1>
+            <p class="wa-lede">工具是可反复运行的能力。草稿和已发布版本分开保存。</p>
+          </div>
+        </div>
+        <div class="wa-toolbar" role="search">
+          <label class="wa-search">
+            <span class="wa-visually-hidden">搜索工具</span>
+            <input id="waToolQuery" class="wa-input" type="search"
+              placeholder="搜索名称、用途或标签">
+          </label>
+          <select id="waToolScope" class="wa-select" aria-label="工具范围">
+            <option value="all">我的与公开工具</option>
+            <option value="mine">只在我的工具里</option>
+            <option value="public">只看公开工具</option>
+          </select>
+          <label class="wa-check">
+            <input id="waToolCallable" type="checkbox" checked>
+            <span>只看可运行</span>
+          </label>
+          <button class="wa-btn" id="waToolSearchBtn" type="button">搜索</button>
+        </div>
+        <div id="waToolList" class="wa-card-list"></div>
+      </section>
+
+      <section class="wa-view" data-wa-view="works" hidden>
+        <div class="wa-page-head">
+          <div>
+            <p class="wa-eyebrow">WORKS</p>
+            <h1>作品</h1>
+            <p class="wa-lede">每一次运行、修改和恢复都会留下可打开的版本。</p>
+          </div>
+        </div>
+        <div class="wa-toolbar" role="search">
+          <label class="wa-search">
+            <span class="wa-visually-hidden">搜索作品</span>
+            <input id="waWorkQuery" class="wa-input" type="search"
+              placeholder="搜索作品标题或内容">
+          </label>
+          <select id="waWorkScope" class="wa-select" aria-label="作品范围">
+            <option value="mine">我的作品</option>
+            <option value="public">公开作品</option>
+            <option value="all">我的与公开作品</option>
+          </select>
+          <button class="wa-btn" id="waWorkSearchBtn" type="button">搜索</button>
+        </div>
+        <div id="waWorkList" class="wa-card-list"></div>
+      </section>
+
+      <section class="wa-view" data-wa-view="connect" hidden>
+        <div class="wa-page-head">
+          <div>
+            <p class="wa-eyebrow">CONNECT YOUR AI</p>
+            <h1>连接 AI</h1>
+            <p class="wa-lede">在支持 Agent Skills 的 AI 客户端里安装 TransWeb 应用助手，让自然语言直接调用同一套工具与作品。</p>
+          </div>
+        </div>
+        <div class="wa-connect-grid">
+          <section class="wa-panel">
+            <p class="wa-eyebrow">01 / KEY</p>
+            <h2>准备 API Key</h2>
+            <p>登录 TransWeb 后，在右上角账号菜单中创建 <code>ak_live_...</code> API Key。Key 只显示一次，请保存到你信任的位置。</p>
+            <p class="wa-muted">现有 Key 的 <code>doc:read</code> / <code>ai:chat</code> 在兼容期可直接用于工作台动作。</p>
+          </section>
+          <section class="wa-panel">
+            <p class="wa-eyebrow">02 / SKILL</p>
+            <h2>安装 transweb-ai 技能</h2>
+            <p>把技能包放到 AI 客户端能扫描的 skills 目录，然后在对话里直接说需求。技能会先找工具，再运行，并让你确认写操作。</p>
+            <pre class="wa-code">请用 TransWeb 应用助手：
+1. 找到「季度汇报生成器」
+2. 用 2026 Q4 的数据生成一份汇报
+3. 标题改短，其余不变</pre>
+          </section>
+          <section class="wa-panel">
+            <p class="wa-eyebrow">03 / SAFETY</p>
+            <h2>写操作会被确认</h2>
+            <p>运行工具、修改作品、修改工具和发布都会先返回确认摘要。确认只对当前请求有效；重试时请复用同一个幂等键。</p>
+            <p><a class="wa-text-link" href="/">回到首页管理账号与 API Key →</a></p>
+          </section>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="waDialog" class="wa-dialog" aria-labelledby="waDialogTitle">
+    <div class="wa-dialog__card">
+      <header class="wa-dialog__head">
+        <h2 id="waDialogTitle">详情</h2>
+        <button class="wa-icon-btn" id="waDialogClose" type="button" aria-label="关闭">×</button>
+      </header>
+      <div id="waDialogBody" class="wa-dialog__body"></div>
+    </div>
+  </dialog>
+
+  <div id="waToast" class="wa-toast" role="status" aria-live="polite" hidden></div>
+  <noscript><p class="wa-noscript">工作台需要启用 JavaScript。</p></noscript>
+  <script defer src="/workspace.js"></script>
+</body>
+</html>

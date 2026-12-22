@@ -1341,8 +1341,8 @@ export default {
       }, gap || 100);
     },
     loadingDefaultConfig() {
-      if (localStorage.currentPromptContent && window.parent !== window) {
-        this.textContent = localStorage.currentPromptContent;
+      if (sessionStorage.currentPromptContent && window.parent !== window) {
+        this.textContent = sessionStorage.currentPromptContent;
       }
       if (localStorage.apiDefaultConfig) {
         window.aigcInterface.interface.aigcGateway.query = JSON.parse(
@@ -1593,7 +1593,7 @@ export default {
     },
     clearInput() {
       this.textContent = "";
-      localStorage.currentPromptContent = "";
+      sessionStorage.currentPromptContent = "";
     },
     openAppLink(card) {
       let url = `${webCpu.documentPrefix}/skill.html?id=${card.documentId}`;
@@ -2104,7 +2104,10 @@ export default {
   padding: 0 24px;
   text-align: center;
   box-sizing: border-box;
-  height: 675px;
+  /* 选中文件后内容会明显变高；使用自然高度 + 720px 下限，避免按钮 /
+     计费说明溢出到下方“我的 APPS”区块 */
+  height: auto;
+  min-height: 620px;
 }
 
 /* --------------------------------------------------------------------------
@@ -2163,6 +2166,7 @@ export default {
   color: var(--secondary) !important;
   -webkit-text-fill-color: var(--secondary) !important;
   text-shadow: none !important;
+  text-wrap: balance;
 }
 
 /* 内嵌 / 紧凑模式 */
@@ -3138,10 +3142,6 @@ export default {
    11. 响应式
    -------------------------------------------------------------------------- */
 @media (max-width: 960px) {
-  .sloganInfoArea {
-    padding: 72px 20px 40px;
-  }
-
   .aiGenerateArea {
     padding: 0 20px;
   }
@@ -3155,11 +3155,7 @@ export default {
 
 @media (max-width: 640px) {
   .oneKeyContentArea {
-    padding-bottom: 48px;
-  }
-
-  .sloganInfoArea {
-    padding: 56px 20px 32px;
+    padding-bottom: 32px;
   }
 
   .oneKeyContentArea .sloganInfoArea .z-text,
@@ -3169,7 +3165,7 @@ export default {
   }
 
   .oneKeyContentArea .sloganInfoArea > p:nth-child(2) {
-    margin-top: 12px !important;
+    margin-top: 10px !important;
     font-size: 0.875rem !important;
     line-height: 1.7 !important;
   }
@@ -3457,8 +3453,10 @@ export default {
   background-size: 160px 160px !important;
 }
 
-/* 首屏：朱砂短线 + 宋体宣言 */
-.oneKeyContentArea .sloganInfoArea { padding: 104px 24px 48px !important; }
+/* 首屏：朱砂短线 + 宋体宣言；留白随视口收缩，窄屏不空出半屏 */
+.oneKeyContentArea .sloganInfoArea {
+  padding: clamp(40px, 8.5vw, 104px) 24px clamp(24px, 4vw, 48px) !important;
+}
 .oneKeyContentArea .sloganInfoArea::before {
   content: "";
   display: block;
@@ -3467,7 +3465,9 @@ export default {
   margin: 0 auto 22px;
   background: #c33a1e;
 }
-.oneKeyContentArea[flag="true"] .sloganInfoArea { padding: 44px 20px 24px !important; }
+.oneKeyContentArea[flag="true"] .sloganInfoArea {
+  padding: clamp(30px, 5vw, 44px) 20px 24px !important;
+}
 
 /* 输入卡：只留一层边框，内层去掉描边 */
 .oneKeyContentArea .inputContentArea {

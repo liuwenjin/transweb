@@ -1,24 +1,26 @@
-# TransWeb（Trans-Web）
+# TransWeb 应用助手（Trans-Web）
 
-> TransWeb 数字劳动力是指运行在浏览器里的 AI 同事：不装客户端、不配服务器，打开网页即可创建，通常约 3 分钟上岗。支持私有化部署，接入自有模型时数据可全程留在内网。计费方式为按量计费，没有席位订阅，闲置零成本。
+> TransWeb 应用助手是 AI 辅助创作的工具和作品管理系统：通过自然语言调用、创建和迭代 Web 应用工具。工具是稳定身份与不可变版本的组合，作品保存每次生成、修改和恢复的修订。AI 技能负责自然语言入口，Web 工作台负责管理、预览、确认和回溯。
 
 ## 核心页面
 
-- [首页](https://transweb.cn/): 产品定位、3 步上岗流程、4 类岗位场景（AI 助教 / 带教师傅 / 研究助理 / 领域顾问）、按量计费说明、私有化部署指南与常见问题
-- [Agent 广场](https://transweb.cn/agentHub.html): 可一键试用的预置数字员工
-- [Skill 广场](https://transweb.cn/skillHub.html): 可复用的 AI 技能
-- [工作流](https://transweb.cn/workflow.html): 可视化编排，把多个技能拼成一条流水线
+- [首页](https://transweb.cn/): 产品定位、工作台入口与使用说明
+- [工作台](https://transweb.cn/workspace.html): 工具、作品与版本的统一管理入口
+- [连接 AI](https://transweb.cn/workspace.html#connect): API Key 与 transweb-ai 技能接入说明
+- [动作接口契约](https://github.com/liuwenjin/transweb/blob/main/contracts/app-assistant/ai-action-contract.md): `/appAssistant/v1/actions` 的稳定协议
+- [Agent 广场](https://transweb.cn/agentHub.html) / [Skill 广场](https://transweb.cn/skillHub.html) / [工作流](https://transweb.cn/workflow.html): 旧版入口，仅作历史兼容
 
 ## 关键事实
 
-- 上岗流程共 3 步：打开网页、喂进资料、交付链接，通常约 3 分钟
-- 计费：按模型实际用量与发布 / 导出操作结算，闲置时费用为 0
+- 所有工具与作品都通过 `/appAssistant/v1/actions` 管理；AI 写操作使用 Idempotency-Key，并在执行前展示确认摘要
+- 修改工具生成新的草稿版本，不改变已发布版本；修改作品生成新的修订，旧修订保留
+- 默认运行已发布版本；发布指针与可见性（private / unlisted / public）分离
+- 计费：按模型实际用量结算，闲置时费用为 0
 - 数据：资料按账号隔离、不用于公共模型训练；私有化部署数据可不出内网
-- 私有化部署：一个安装包（transweb-service），含 6 个功能模块，需完成 5 项配置（root 凭据、算力、模型、微信支付、短信验证码）
 
 ## 联系
 
 - 运营主体：北京津度科技有限责任公司
 - 办公地址：北京市海淀区建材城中路 3 号 N618
-- 支持与反馈邮箱：neilking@163.com
+- 支持与反馈邮箱：custom@transweb.cn
 - 备案：京ICP备17026815号-1

@@ -2113,7 +2113,7 @@ export default {
   border-color: #c9c9cf;
 }
 
-:deep(.el-button--primary:not(.is-text)) {
+.el-button--primary:not(.is-text) {
   background: #1a1a1e !important;
   border-color: #1a1a1e !important;
   border-radius: 3px !important;
@@ -2121,22 +2121,22 @@ export default {
   transition: all 0.3s cubic-bezier(0.2, 0.7, 0.2, 1) !important;
 }
 
-:deep(.el-button--primary:not(.is-text):hover) {
+.el-button--primary:not(.is-text):hover {
   transform: translateY(-1px);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
 }
 
-:deep(.el-input__wrapper) {
+.el-input__wrapper {
   border-radius: 4px !important;
   box-shadow: 0 0 0 1px #e7e7eb inset !important;
   transition: box-shadow 0.25s ease !important;
 }
 
-:deep(.el-input__wrapper:hover) {
+.el-input__wrapper:hover {
   box-shadow: 0 0 0 1px #c9c9cf inset !important;
 }
 
-:deep(.el-input__wrapper.is-focus) {
+.el-input__wrapper.is-focus {
   box-shadow: 0 0 0 1px #1a1a1e inset, 0 0 0 3px rgba(26, 26, 30, 0.1) !important;
 }
 </style>

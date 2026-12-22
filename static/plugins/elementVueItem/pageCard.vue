@@ -1198,7 +1198,7 @@ export default {
           format: "node_tree",
           meta: {
             name: "jsMind remote",
-            author: "neilking@163.com",
+            author: "custom@transweb.cn",
             version: "0.1",
           },
         });

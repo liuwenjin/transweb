@@ -824,7 +824,7 @@ export default {
       if (extra == null) return;
 
       let base = {};
-      const existing = localStorage.agentInput;
+      const existing = sessionStorage.agentInput;
       if (existing) {
         try {
           const parsed = JSON.parse(existing);
@@ -837,7 +837,7 @@ export default {
           base = { input: existing };
         }
       }
-      localStorage.agentInput = JSON.stringify(Object.assign({}, base, extra));
+      sessionStorage.agentInput = JSON.stringify(Object.assign({}, base, extra));
     },
     handleTitleChange(e) {
       let elem = e.currentTarget;
@@ -1001,7 +1001,7 @@ export default {
         index !== undefined ? index : 0;
 
       // 第一个节点（index=0）已有执行记录（resultUrl）时优先展示结果，忽略自动执行；
-      // 否则，若有输入（localStorage.agentInput）则携带 auto=true 自动执行
+      // 否则，若有输入（sessionStorage.agentInput）则携带 auto=true 自动执行
       const firstNodeHasResult = !!(
         this.isViewer &&
         this.agentResults &&
@@ -1012,7 +1012,7 @@ export default {
         params.index === 0 &&
         !firstNodeHasResult &&
         typeof localStorage !== "undefined" &&
-        localStorage.agentInput
+        sessionStorage.agentInput
       ) {
         params.auto = true;
       }

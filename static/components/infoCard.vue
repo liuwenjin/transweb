@@ -87,7 +87,7 @@ export default {
 </script>
 
 <style scoped>
-:deep(.el-tag) {
+.el-tag {
   margin-right: 5px;
 }
 
@@ -95,22 +95,22 @@ export default {
   margin-bottom: 0px;
 }
 
-:deep(.el-form-item__content) {
+.el-form-item__content {
   position: relative;
   display: inline-block;
   max-width: calc(100% - 70px);
 }
 
-:deep(.el-form-item__content) span {
+.el-form-item__content span {
   vertical-align: middle;
 }
 
-:deep(.el-form-item__content) a {
+.el-form-item__content a {
   width: 100%;
   vertical-align: middle;
 }
 
-:deep(.el-form-item__label) {
+.el-form-item__label {
   padding-right: 0px;
 }
 

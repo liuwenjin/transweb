@@ -1,0 +1,2001 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta http-equiv="Cache-Control" content="no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
+  <title>作品记录预览</title>
+  <style>
+    :root {
+      --viewer-ink: #1f2937;
+      --viewer-ink-soft: #4b5563;
+      --viewer-muted: #8a8377;
+      --viewer-paper: #fbf8f1;
+      --viewer-card: #fffdf8;
+      --viewer-line: #ded7c7;
+      --viewer-accent: #c33a1e;
+      --viewer-accent-soft: #f7e7e1;
+      --viewer-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    }
+
+    html,
+    body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      box-sizing: border-box;
+      color: var(--viewer-ink);
+      background: var(--viewer-paper);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+        "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    /* 模板渲染区：铺满视口，滚动交给模板自身或这里兜底 */
+    .contentItemArea {
+      position: fixed;
+      inset: 0;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+      background: #ffffff;
+    }
+
+    /* PC：微课结果页的画布窗口上下留出呼吸位，保留模板圆角裁切，
+       避免画布（尤其小黑板 / 竖版画布）的上下边界被舞台/视口贴边遮住。 */
+    @media (min-width: 641px) {
+      #contentItemArea .canvas-stage {
+        /* 顶部 16px + 根容器底部 16px，画布上下留白对称 */
+        margin-top: 16px;
+        margin-bottom: 0;
+        overflow: visible;
+      }
+
+      #contentItemArea .canvas-stage > .iframe-container {
+        /* 保留模板的圆角裁切；上下呼吸位 + 外圈保证边界完整可见 */
+        border-radius: 12px;
+        overflow: hidden;
+        box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12);
+      }
+    }
+
+    /* ===== 无 template 时的 JSON 结果视图 ===== */
+    .viewerJsonView {
+      min-height: 100%;
+      box-sizing: border-box;
+      padding: 28px 24px 48px;
+      background:
+        radial-gradient(900px 420px at 8% 0%, rgba(195, 58, 30, 0.045), transparent 62%),
+        var(--viewer-paper);
+    }
+
+    .viewerJsonShell {
+      width: min(1120px, 100%);
+      margin: 0 auto;
+      border: 1px solid var(--viewer-line);
+      background: var(--viewer-card);
+      box-shadow:
+        0 18px 60px rgba(57, 47, 32, 0.08),
+        0 2px 6px rgba(57, 47, 32, 0.04);
+    }
+
+    .viewerJsonBar {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 16px;
+      border-bottom: 1px solid var(--viewer-line);
+      background: rgba(255, 253, 248, 0.94);
+      backdrop-filter: saturate(180%) blur(10px);
+      -webkit-backdrop-filter: saturate(180%) blur(10px);
+    }
+
+    .viewerJsonBadge {
+      display: inline-flex;
+      align-items: center;
+      flex: 0 0 auto;
+      height: 22px;
+      padding: 0 8px;
+      background: var(--viewer-ink);
+      color: #ffffff;
+      font: 600 10px/1 var(--viewer-mono);
+      letter-spacing: 0.12em;
+    }
+
+    .viewerJsonMeta {
+      flex: 1 1 auto;
+      min-width: 0;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--viewer-muted);
+      font: 12px/1.5 var(--viewer-mono);
+    }
+
+    .viewerJsonCopy {
+      flex: 0 0 auto;
+      height: 30px;
+      padding: 0 12px;
+      border: 1px solid var(--viewer-line);
+      background: transparent;
+      color: var(--viewer-ink-soft);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      line-height: 1;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: color 0.18s ease, border-color 0.18s ease;
+    }
+
+    .viewerJsonCopy:hover {
+      color: var(--viewer-accent);
+      border-color: var(--viewer-accent);
+    }
+
+    .viewerJsonCopy:focus-visible {
+      outline: 2px solid var(--viewer-accent);
+      outline-offset: 2px;
+    }
+
+    .viewerJsonBody {
+      margin: 0;
+      padding: 20px 22px 28px;
+      color: #2b2a26;
+      font: 13px/1.75 var(--viewer-mono);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      tab-size: 2;
+    }
+
+    .viewerJsonBody:focus-visible {
+      outline: 2px solid var(--viewer-accent);
+      outline-offset: -2px;
+    }
+
+    .viewerJsonHint {
+      margin: 0;
+      padding: 0 22px 20px;
+      color: var(--viewer-accent);
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    /* ===== 加载 / 错误状态层 ===== */
+    .viewerState {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      overflow-y: auto;
+      padding: 24px;
+      box-sizing: border-box;
+      background:
+        radial-gradient(1100px 560px at 10% 0%, rgba(195, 58, 30, 0.06), transparent 62%),
+        radial-gradient(900px 520px at 100% 100%, rgba(47, 125, 93, 0.05), transparent 60%),
+        var(--viewer-paper);
+      transition: opacity 0.28s ease, visibility 0.28s ease;
+    }
+
+    .viewerState.is-hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .viewerState__card.is-loading {
+      min-height: 480px;
+    }
+
+    .viewerState__card {
+      width: min(560px, 100%);
+      flex: 0 0 auto;
+      margin: auto 0;
+      padding: 40px 40px 30px;
+      box-sizing: border-box;
+      background: var(--viewer-card);
+      border: 1px solid var(--viewer-line);
+      border-top: 3px solid var(--viewer-accent);
+      box-shadow:
+        0 18px 60px rgba(57, 47, 32, 0.1),
+        0 2px 6px rgba(57, 47, 32, 0.05);
+      text-align: center;
+    }
+
+    .viewerState__spinner {
+      position: relative;
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 24px;
+    }
+
+    .viewerState__spinner::before,
+    .viewerState__spinner::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 2px solid transparent;
+      box-sizing: border-box;
+    }
+
+    .viewerState__spinner::before {
+      border-top-color: var(--viewer-accent);
+      border-right-color: var(--viewer-accent);
+      animation: viewer-spin 0.9s linear infinite;
+    }
+
+    .viewerState__spinner::after {
+      inset: 7px;
+      border-top-color: #2f7d5d;
+      border-left-color: #2f7d5d;
+      opacity: 0.9;
+      animation: viewer-spin 1.3s linear infinite reverse;
+    }
+
+    @keyframes viewer-spin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    /* 加载态装饰：眉标、骨架与进度线在首屏 HTML 里就已就位 */
+    .viewerState__eyebrow {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      margin: 0 0 10px;
+      color: var(--viewer-muted);
+      font: 600 10px/1 var(--viewer-mono);
+      letter-spacing: 0.18em;
+    }
+
+    .viewerState__eyebrowDot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--viewer-accent);
+      box-shadow: 0 0 0 3px rgba(195, 58, 30, 0.1);
+      animation: viewer-pulse 1.4s ease-in-out infinite;
+    }
+
+    @keyframes viewer-pulse {
+      0%,
+      100% {
+        opacity: 0.35;
+        transform: scale(0.9);
+      }
+
+      50% {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+
+    .viewerState__skeleton {
+      display: none;
+      margin: 22px 0 0;
+      padding: 16px 16px 14px;
+      box-sizing: border-box;
+      border: 1px dashed var(--viewer-line);
+      background: #faf6ec;
+      text-align: left;
+    }
+
+    .viewerState__card.is-loading .viewerState__skeleton {
+      display: block;
+    }
+
+    .viewerState__skeletonLine,
+    .viewerState__skeletonBlock {
+      display: block;
+      border-radius: 2px;
+      background: linear-gradient(90deg, #ece3d2 25%, #f7f1e4 37%, #ece3d2 63%);
+      background-size: 400% 100%;
+      animation: viewer-shimmer 1.5s ease infinite;
+    }
+
+    .viewerState__skeletonLine {
+      height: 9px;
+      margin-bottom: 9px;
+    }
+
+    .viewerState__skeletonLine.is-lg {
+      width: 72%;
+    }
+
+    .viewerState__skeletonLine.is-md {
+      width: 94%;
+    }
+
+    .viewerState__skeletonLine.is-sm {
+      width: 58%;
+      margin-bottom: 14px;
+    }
+
+    .viewerState__skeletonBlock {
+      height: 52px;
+      opacity: 0.72;
+    }
+
+    @keyframes viewer-shimmer {
+      0% {
+        background-position: 100% 0;
+      }
+
+      100% {
+        background-position: -100% 0;
+      }
+    }
+
+    .viewerState__progress {
+      display: none;
+      position: relative;
+      height: 2px;
+      margin-top: 18px;
+      overflow: hidden;
+      background: #efe7d7;
+    }
+
+    .viewerState__card.is-loading .viewerState__progress {
+      display: block;
+    }
+
+    .viewerState__progress::after {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: -40%;
+      width: 40%;
+      background: linear-gradient(90deg, transparent, var(--viewer-accent), transparent);
+      animation: viewer-progress 1.4s ease-in-out infinite;
+    }
+
+    @keyframes viewer-progress {
+      0% {
+        left: -40%;
+      }
+
+      100% {
+        left: 100%;
+      }
+    }
+
+    .viewerState__card.is-error .viewerState__eyebrow,
+    .viewerState__card.is-error .viewerState__skeleton,
+    .viewerState__card.is-error .viewerState__progress {
+      display: none;
+    }
+
+    .viewerState__mark {
+      display: none;
+      width: 48px;
+      height: 48px;
+      margin: 0 auto 24px;
+      border: 1px solid rgba(195, 58, 30, 0.45);
+      border-radius: 50%;
+      background: var(--viewer-accent-soft);
+      color: var(--viewer-accent);
+      font: 600 24px/46px Georgia, "Songti SC", serif;
+    }
+
+    .viewerState__card.is-error {
+      border-top-color: var(--viewer-accent);
+    }
+
+    .viewerState__card.is-error .viewerState__spinner {
+      display: none;
+    }
+
+    .viewerState__card.is-error .viewerState__mark {
+      display: block;
+    }
+
+    .viewerState__title {
+      margin: 0 0 10px;
+      font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+      font-size: 23px;
+      line-height: 1.4;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+      color: var(--viewer-ink);
+    }
+
+    .viewerState__text {
+      margin: 0;
+      color: var(--viewer-ink-soft);
+      font-size: 14px;
+      line-height: 1.75;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .viewerState__meta {
+      margin-top: 18px;
+      padding-top: 14px;
+      border-top: 1px dashed var(--viewer-line);
+      color: var(--viewer-muted);
+      font: 12px/1.8 var(--viewer-mono);
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+
+    .viewerState__meta span {
+      display: block;
+    }
+
+    .viewerState__meta b {
+      display: inline-block;
+      min-width: 68px;
+      color: var(--viewer-ink-soft);
+      font-weight: 500;
+    }
+
+    .viewerState__detail {
+      margin: 16px 0 0;
+      padding: 12px 14px;
+      max-height: 180px;
+      overflow: auto;
+      box-sizing: border-box;
+      border: 1px solid var(--viewer-line);
+      background: #f7f2e7;
+      color: #6b5f4f;
+      font: 12px/1.65 var(--viewer-mono);
+      text-align: left;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .viewerState__detail[hidden] {
+      display: none;
+    }
+
+    .viewerState__actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      justify-content: center;
+      margin-top: 22px;
+    }
+
+    .viewerState__actions[hidden] {
+      display: none;
+    }
+
+    .viewerState__button {
+      appearance: none;
+      box-sizing: border-box;
+      height: 40px;
+      padding: 0 22px;
+      border: 1px solid var(--viewer-ink);
+      background: var(--viewer-ink);
+      color: #ffffff;
+      font-size: 14px;
+      line-height: 38px;
+      cursor: pointer;
+      transition: background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
+    }
+
+    .viewerState__button:hover {
+      background: #111827;
+      border-color: #111827;
+    }
+
+    .viewerState__button.is-ghost {
+      background: transparent;
+      color: var(--viewer-ink);
+      border-color: var(--viewer-line);
+    }
+
+    .viewerState__button.is-ghost:hover {
+      background: #f4efe3;
+      border-color: var(--viewer-ink);
+    }
+
+    .viewerState__button[hidden] {
+      display: none;
+    }
+
+    .viewerState__foot {
+      margin-top: 16px;
+      color: var(--viewer-muted);
+      font-size: 12px;
+      line-height: 1.7;
+    }
+
+    .viewerState__foot code {
+      padding: 1px 5px;
+      background: #f4efe3;
+      border: 1px solid var(--viewer-line);
+      font-family: var(--viewer-mono);
+      font-size: 11px;
+      color: var(--viewer-ink-soft);
+      overflow-wrap: anywhere;
+    }
+
+    /* ===== 语言切换（悬浮在页面左下角，避免遮挡模板控件） ===== */
+    .viewerLangToggle {
+      position: fixed;
+      left: 14px;
+      bottom: 14px;
+      /* 高于 webCpu.renderCardDialog 的 2000 遮罩：登录弹窗打开时仍可切语言 */
+      z-index: 3000;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 48px;
+      height: 32px;
+      padding: 0 12px;
+      box-sizing: border-box;
+      border: 1px solid var(--viewer-line);
+      border-radius: 999px;
+      background: rgba(255, 253, 248, 0.88);
+      color: var(--viewer-ink-soft);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      line-height: 1;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      box-shadow: 0 4px 16px rgba(57, 47, 32, 0.08);
+      backdrop-filter: saturate(180%) blur(10px);
+      -webkit-backdrop-filter: saturate(180%) blur(10px);
+      transition: color 0.18s ease, border-color 0.18s ease, background-color 0.18s ease;
+    }
+
+    .viewerLangToggle[hidden] {
+      display: none;
+    }
+
+    .viewerLangToggle:hover {
+      color: var(--viewer-accent);
+      border-color: var(--viewer-accent);
+      background: #fffdf8;
+    }
+
+    .viewerLangToggle:focus-visible {
+      outline: 2px solid var(--viewer-accent);
+      outline-offset: 2px;
+    }
+
+    /* 语言按钮恢复显示时，给状态卡留出底部空间，避免小屏被按钮压住 */
+    body.is-lang-toggle-visible .viewerState {
+      padding-bottom: 64px;
+    }
+
+    @media (max-width: 520px) {
+      body.is-lang-toggle-visible .viewerState {
+        padding-bottom: 56px;
+      }
+    }
+
+    @media print {
+      .viewerLangToggle {
+        display: none;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .viewerState {
+        padding: 16px;
+      }
+
+      .viewerState__card {
+        padding: 30px 22px 24px;
+      }
+
+      .viewerState__title {
+        font-size: 20px;
+      }
+
+      .viewerState__card.is-loading {
+        min-height: 470px;
+      }
+
+      .viewerJsonView {
+        padding: 12px 12px 28px;
+      }
+
+      .viewerJsonBar {
+        flex-wrap: wrap;
+        gap: 8px;
+        padding: 10px 12px;
+      }
+
+      .viewerJsonMeta {
+        flex: 1 1 100%;
+        order: 3;
+      }
+
+      .viewerJsonBody {
+        padding: 16px 14px 22px;
+        font-size: 12px;
+      }
+
+      .viewerJsonHint {
+        padding: 0 14px 16px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .viewerState {
+        transition: none;
+      }
+
+      .viewerState__spinner::before,
+      .viewerState__spinner::after {
+        animation-duration: 3s;
+      }
+
+      .viewerState__eyebrowDot,
+      .viewerState__skeletonLine,
+      .viewerState__skeletonBlock {
+        animation: none !important;
+      }
+
+      .viewerState__progress::after {
+        left: 0;
+        width: 100%;
+        opacity: 0.35;
+        animation: none !important;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <!-- 模板渲染目标：查询成功后由 webCpu.updateView 挂载 -->
+  <main class="contentItemArea" id="contentItemArea" role="main"></main>
+
+  <!-- 加载 / 错误状态：与模板区分离，避免模板挂载时覆盖提示 -->
+  <section class="viewerState" id="viewerState" aria-live="polite" aria-busy="true">
+    <div class="viewerState__card is-loading" id="viewerStateCard">
+      <div class="viewerState__spinner" aria-hidden="true"></div>
+      <div class="viewerState__mark" aria-hidden="true">!</div>
+      <p class="viewerState__eyebrow" aria-hidden="true">
+        <span class="viewerState__eyebrowDot"></span>QUESTION DATA
+      </p>
+      <h1 class="viewerState__title" id="viewerStateTitle">正在加载 / Loading</h1>
+      <p class="viewerState__text" id="viewerStateText">正在读取 questionData 记录 / Reading the record</p>
+      <div class="viewerState__skeleton" aria-hidden="true">
+        <span class="viewerState__skeletonLine is-lg"></span>
+        <span class="viewerState__skeletonLine is-md"></span>
+        <span class="viewerState__skeletonLine is-sm"></span>
+        <span class="viewerState__skeletonBlock"></span>
+      </div>
+      <div class="viewerState__progress" aria-hidden="true"></div>
+      <div class="viewerState__meta" id="viewerStateMeta" hidden></div>
+      <pre class="viewerState__detail" id="viewerStateDetail" hidden></pre>
+      <div class="viewerState__actions" id="viewerStateActions" hidden>
+        <button class="viewerState__button" id="viewerRetry" type="button">重新加载</button>
+        <button class="viewerState__button is-ghost" id="viewerLogin" type="button" hidden>登录后重试</button>
+      </div>
+      <div class="viewerState__foot" id="viewerStateFoot" hidden></div>
+      <noscript>
+        <p class="viewerState__text">此预览工具需要启用 JavaScript。<br />This preview requires JavaScript.</p>
+      </noscript>
+    </div>
+  </section>
+
+  <button class="viewerLangToggle" id="viewerLangToggle" type="button" aria-label="切换到英文" hidden>
+    <span id="viewerLangToggleLabel">EN</span>
+  </button>
+
+  <script>
+    // MathJax 配置必须先于 tex-chtml.js 执行，避免异步脚本抢跑。
+    window.MathJax = {
+      tex: {
+        inlineMath: [["$", "$"], ["\\(", "\\)"]],
+        displayMath: [["$$", "$$"], ["\\[", "\\]"]]
+      },
+      svg: { fontCache: "global" }
+    };
+  </script>
+  <script async src="/common/mathjax/tex-chtml.js"></script>
+  <script defer src="/index.js"></script>
+  <script defer src="/i18n/loader.js"></script>
+
+  <script>
+    /**
+     * questionData 记录预览工具
+     * URL: viewer.html?dataId=<questionData._id>&template=<url | dataURL | SFC 文本>
+     *
+     * - dataId：questionData 记录的 _id（兼容 id）
+     * - template：结果模板，可为同源 / 跨域 URL、data URL 或已编码的 SFC 文本；
+     *             值里若还有 & 等 query 字符，请先 encodeURIComponent。
+     * - 记录 result 解析为 JSON 后写入 task.data.accountData，再交给 webCpu.updateView。
+     * - 语言：/i18n/loader.js 读取 zh.json / en.json；?lang=en 或左下角按钮切换。
+     */
+    (function () {
+      "use strict";
+
+      // 暂时隐藏页面上的语言切换按钮；设为 true 即可恢复显示。
+      var SHOW_LANG_TOGGLE = false;
+      var RENDER_TIMEOUT = 20000;
+      var els = {};
+      var current = {
+        dataId: "",
+        template: "",
+        accountData: null,
+        record: null,
+        requestId: 0,
+        renderTimer: null,
+        jsonText: "",
+        jsonValid: false,
+        jsonMeta: null,
+        jsonCopyButton: null,
+        jsonHint: null
+      };
+      var currentView = null;
+
+      /* ===================== i18n ===================== */
+
+      function getLang() {
+        var lang = window.__APP_LANG__ || window.lang || "zh";
+        return lang === "en" ? "en" : "zh";
+      }
+
+      // 优先使用 /i18n/loader.js 暴露的 __t__；词表缺失时回退到页面内置中文。
+      function t(key, fallback) {
+        if (typeof window.__t__ === "function") {
+          try {
+            var value = window.__t__(key);
+            if (value !== undefined && value !== null && value !== "" && value !== key) {
+              return value;
+            }
+          } catch (error) {
+            // ignore and use fallback
+          }
+        }
+        return fallback !== undefined && fallback !== null ? fallback : key;
+      }
+
+      function tf(key, vars, fallback) {
+        var text = t(key, fallback);
+        if (!vars) {
+          return text;
+        }
+        return String(text).replace(/\{(\w+)\}/g, function (whole, name) {
+          return vars[name] !== undefined ? vars[name] : whole;
+        });
+      }
+
+      // /i18n 词表是登录弹窗（loginDialog.vue / loginBar.vue）的数据源；
+      // 旧版短信登录（loginReg.js）仍读 webCpu.messages，这里把两边合并成同一份。
+      function mergeMessages() {
+        if (!window.webCpu) {
+          return;
+        }
+        var i18n = window.__I18N__;
+        if (!i18n) {
+          return;
+        }
+        window.webCpu.messages = window.webCpu.messages || {};
+        ["zh", "en"].forEach(function (lang) {
+          if (!window.webCpu.messages[lang]) {
+            window.webCpu.messages[lang] = {};
+          }
+          Object.assign(window.webCpu.messages[lang], i18n[lang] || {});
+        });
+        window.webCpu.language = getLang();
+      }
+
+      function updateLangToggle() {
+        if (!els.langToggle || !els.langToggleLabel) {
+          return;
+        }
+        var lang = getLang();
+        var target = lang === "en" ? "zh" : "en";
+        els.langToggleLabel.textContent = t(
+          "viewer.languageToggleLabel",
+          target === "en" ? "EN" : "中文"
+        );
+        els.langToggle.setAttribute(
+          "aria-label",
+          t(
+            "viewer.languageToggleAria",
+            target === "en" ? "切换到英文" : "Switch to Chinese"
+          )
+        );
+        // 按钮显示的是“另一种语言”，标注 lang 让读屏正确发音。
+        els.langToggle.setAttribute("lang", target === "en" ? "en" : "zh-CN");
+        els.langToggle.hidden = !SHOW_LANG_TOGGLE;
+        if (document.body) {
+          document.body.classList.toggle("is-lang-toggle-visible", SHOW_LANG_TOGGLE);
+        }
+      }
+
+      function syncLangUrl(next) {
+        try {
+          var url = new URL(window.location.href);
+          if (next === "en") {
+            url.searchParams.set("lang", "en");
+          } else {
+            url.searchParams.delete("lang");
+          }
+          var nextHref = url.pathname + url.search + url.hash;
+          var currentHref =
+            window.location.pathname + window.location.search + window.location.hash;
+          if (nextHref !== currentHref) {
+            window.history.replaceState(null, "", nextHref);
+          }
+        } catch (error) {
+          // history / URL 不可用时只切换内存语言
+        }
+      }
+
+      function setLang(next) {
+        next = next === "en" ? "en" : "zh";
+
+        if (typeof window.__setAppLang__ === "function") {
+          // loader.js：写入 localStorage、更新 window.lang / __APP_LANG__，
+          // 并派发 applangchange（loginDialog.vue 会同步更新）。
+          window.__setAppLang__(next);
+        } else {
+          window.lang = next;
+          window.__APP_LANG__ = next;
+          try {
+            localStorage.setItem("appLang", next);
+          } catch (error) {
+            // ignore
+          }
+          document.documentElement.lang = next === "en" ? "en" : "zh-CN";
+          document.documentElement.setAttribute("data-lang", next === "en" ? "en" : "zh");
+          try {
+            window.dispatchEvent(
+              new CustomEvent("applangchange", { detail: { lang: next } })
+            );
+          } catch (error) {
+            // ignore
+          }
+          try {
+            if (window.webCpu && window.webCpu.mitt) {
+              window.webCpu.mitt.emit("langChanged", next);
+            }
+          } catch (error) {
+            // ignore
+          }
+        }
+
+        syncLangUrl(next);
+        mergeMessages();
+        updateLangToggle();
+        renderView();
+        refreshJsonLabels();
+      }
+
+      /* ===================== 参数与工具 ===================== */
+
+      // 不使用 URLSearchParams：template 可能是 base64 data URL，
+      // URLSearchParams 会把 "+" 解析成空格；这里按第一个 "=" 切分并只做 decodeURIComponent。
+      function readQuery(name) {
+        var search = window.location.search || "";
+        if (search.charAt(0) === "?") {
+          search = search.slice(1);
+        }
+        if (!search) {
+          return "";
+        }
+
+        var parts = search.split("&");
+        for (var i = 0; i < parts.length; i++) {
+          var part = parts[i];
+          if (!part) {
+            continue;
+          }
+          var eq = part.indexOf("=");
+          var rawKey = eq === -1 ? part : part.slice(0, eq);
+          var rawValue = eq === -1 ? "" : part.slice(eq + 1);
+          var key;
+          try {
+            key = decodeURIComponent(rawKey.replace(/\+/g, " "));
+          } catch (e) {
+            key = rawKey;
+          }
+          if (key !== name) {
+            continue;
+          }
+          try {
+            return decodeURIComponent(rawValue);
+          } catch (e) {
+            // 未编码的模板里可能有 "%" 等字符，解码失败时保留原值。
+            return rawValue;
+          }
+        }
+        return "";
+      }
+
+      function truncate(value, max) {
+        var text = String(value == null ? "" : value);
+        return text.length > max ? text.slice(0, max) + "…" : text;
+      }
+
+      function looksLikeTemplate(text) {
+        return typeof text === "string" && /<template[\s>]/i.test(text);
+      }
+
+      function normalizeTemplateUrl(value) {
+        var text = String(value || "").trim();
+        if (!text) {
+          return "";
+        }
+        // 协议相对地址补全协议，避免服务端代理拿到 "//cdn..." 无法请求。
+        if (/^\/\//.test(text)) {
+          return window.location.protocol + text;
+        }
+        // 已是绝对地址、协议地址、根路径或相对路径时保持原样。
+        if (/^(?:[a-z][a-z0-9+.-]*:|\/|\.\/|\.\.\/)/i.test(text)) {
+          return text;
+        }
+        // 形如 "bucket/apps/x.vue" 时按站点根路径处理，避免相对 viewer 目录解析。
+        return "/" + text;
+      }
+
+      function decodeDataUrl(url) {
+        var comma = url.indexOf(",");
+        if (comma === -1) {
+          throw new Error(
+            t("viewer.templateDataUrlMissingComma", "data URL 缺少逗号分隔符")
+          );
+        }
+
+        var meta = url.slice(5, comma);
+        var payload = url.slice(comma + 1);
+        var text;
+
+        if (/;base64/i.test(meta)) {
+          if (payload.indexOf("%") !== -1) {
+            try {
+              payload = decodeURIComponent(payload);
+            } catch (e) {
+              // 保持原 payload，让 atob 给出更明确的错误。
+            }
+          }
+          var binary = window.atob(payload.replace(/\s+/g, ""));
+          var bytes = new Uint8Array(binary.length);
+          for (var i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+          }
+          text = new TextDecoder("utf-8").decode(bytes);
+        } else {
+          text = decodeURIComponent(payload);
+        }
+
+        if (!looksLikeTemplate(text)) {
+          throw new Error(
+            t(
+              "viewer.templateDataUrlInvalid",
+              "data URL 内容不是有效的 Vue 单文件组件"
+            )
+          );
+        }
+        return text;
+      }
+
+      function getTemplateLabel() {
+        if (!current.template) {
+          return "";
+        }
+        if (looksLikeTemplate(current.template)) {
+          return tf(
+            "viewer.inlineSfc",
+            { count: current.template.length },
+            "内联 SFC（" + current.template.length + " 字符）"
+          );
+        }
+        return truncate(current.template, 120);
+      }
+
+      function viewerMeta() {
+        var items = [{ label: "dataId", value: current.dataId }];
+        if (current.template) {
+          items.push({ label: "template", value: getTemplateLabel() });
+        }
+        return items;
+      }
+
+      /**
+       * 把地址栏里的 template 统一转成 Vue SFC 文本：
+       * 1. 原样传入的 SFC 文本（含 "<template"）
+       * 2. data URL
+       * 3. 同源 URL（直接 fetch） / 跨域 URL（走 /user/htmlProxy）
+       */
+      function resolveTemplate(raw) {
+        return new Promise(function (resolve, reject) {
+          var value = String(raw || "").trim();
+          if (!value) {
+            reject(new Error(t("viewer.templateEmpty", "template 参数为空")));
+            return;
+          }
+
+          if (looksLikeTemplate(value)) {
+            resolve(value);
+            return;
+          }
+
+          if (/^data:/i.test(value)) {
+            try {
+              resolve(decodeDataUrl(value));
+            } catch (e) {
+              reject(
+                new Error(
+                  t("viewer.templateDataUrlPrefix", "template data URL 解析失败：") +
+                    (e && e.message ? e.message : e)
+                )
+              );
+            }
+            return;
+          }
+
+          var url = normalizeTemplateUrl(value);
+          var sameOrigin = true;
+          try {
+            sameOrigin =
+              new URL(url, window.location.href).origin === window.location.origin;
+          } catch (e) {
+            sameOrigin = false;
+          }
+
+          var request;
+          if (sameOrigin) {
+            request = fetch(url, {
+              method: "GET",
+              credentials: "include",
+              cache: "reload"
+            }).then(function (response) {
+              if (!response.ok) {
+                throw new Error(
+                  tf(
+                    "viewer.templateRequestFailed",
+                    { status: response.status },
+                    "模板请求失败：HTTP " + response.status
+                  )
+                );
+              }
+              return response.text();
+            });
+          } else {
+            request = fetch("/user/htmlProxy?url=" + encodeURIComponent(url), {
+              method: "GET",
+              credentials: "include",
+              cache: "reload"
+            })
+              .then(function (response) {
+                if (!response.ok) {
+                  throw new Error(
+                    tf(
+                      "viewer.templateProxyRequestFailed",
+                      { status: response.status },
+                      "模板代理请求失败：HTTP " + response.status
+                    )
+                  );
+                }
+                return response.text();
+              })
+              .then(function (text) {
+                var result;
+                try {
+                  result = JSON.parse(text);
+                } catch (error) {
+                  throw new Error(
+                    t(
+                      "viewer.templateProxyNonJson",
+                      "模板代理返回了非 JSON 内容，请确认服务端已加载 /user/htmlProxy"
+                    )
+                  );
+                }
+                if (!result || result.ret !== 0 || typeof result.data !== "string") {
+                  throw new Error(
+                    (result && result.message) ||
+                      t("viewer.templateCrossOriginFailed", "跨域模板获取失败")
+                  );
+                }
+                return result.data;
+              });
+          }
+
+          request
+            .then(function (text) {
+              if (!looksLikeTemplate(text)) {
+                throw new Error(
+                  t(
+                    "viewer.templateInvalid",
+                    "template 返回内容不是有效的 Vue 单文件组件"
+                  )
+                );
+              }
+              resolve(text);
+            })
+            .catch(function (error) {
+              reject(
+                new Error(
+                  error && error.message
+                    ? error.message
+                    : t("viewer.templateLoadFailedTitle", "模板加载失败")
+                )
+              );
+            });
+        });
+      }
+
+      /* ===================== 状态层 ===================== */
+
+      function cacheElements() {
+        els.content = document.getElementById("contentItemArea");
+        els.layer = document.getElementById("viewerState");
+        els.card = document.getElementById("viewerStateCard");
+        els.title = document.getElementById("viewerStateTitle");
+        els.text = document.getElementById("viewerStateText");
+        els.meta = document.getElementById("viewerStateMeta");
+        els.detail = document.getElementById("viewerStateDetail");
+        els.actions = document.getElementById("viewerStateActions");
+        els.retry = document.getElementById("viewerRetry");
+        els.login = document.getElementById("viewerLogin");
+        els.foot = document.getElementById("viewerStateFoot");
+        els.langToggle = document.getElementById("viewerLangToggle");
+        els.langToggleLabel = document.getElementById("viewerLangToggleLabel");
+      }
+
+      function showLayer() {
+        els.layer.classList.remove("is-hidden");
+        els.layer.setAttribute("aria-hidden", "false");
+      }
+
+      function hideLayer() {
+        els.layer.classList.add("is-hidden");
+        els.layer.setAttribute("aria-hidden", "true");
+        els.layer.setAttribute("aria-busy", "false");
+      }
+
+      /* 结果模板的根容器（如圣诞贺卡 reviewer）在 scoped 样式命中前保持 visibility:hidden。
+         这里等它真正可显示、且样式已生效（根容器 padding > 0）后再淡出 loading 层，
+         避免「加载动画结束后 0.5 秒无样式正文」在慢设备 / 微信 WebView 上出现。
+         其他模板没有 .rootContainerItem，直接放行，保持旧行为。 */
+      function templateShellReady() {
+        var root = els.content && els.content.querySelector(".rootContainerItem");
+        if (!root) return true;
+        if (!root.isConnected) return false;
+        try {
+          var cs = window.getComputedStyle(root);
+          if (cs.visibility === "hidden") return false;
+          return (parseFloat(cs.paddingTop) || 0) > 0;
+        } catch (error) {
+          return true;
+        }
+      }
+
+      function waitForTemplateShell(done, timeoutMs) {
+        var started = Date.now();
+        var limit = Number(timeoutMs) || 2600;
+        function tick() {
+          if (templateShellReady() || Date.now() - started >= limit) {
+            done();
+            return;
+          }
+          if (typeof requestAnimationFrame === "function") {
+            requestAnimationFrame(tick);
+          } else {
+            setTimeout(tick, 30);
+          }
+        }
+        tick();
+      }
+
+      function setMeta(items) {
+        els.meta.textContent = "";
+        if (!items || !items.length) {
+          els.meta.hidden = true;
+          return;
+        }
+        items.forEach(function (item) {
+          var row = document.createElement("span");
+          var label = document.createElement("b");
+          label.textContent = item.label;
+          row.appendChild(label);
+          row.appendChild(document.createTextNode(item.value));
+          els.meta.appendChild(row);
+        });
+        els.meta.hidden = false;
+      }
+
+      function setFoot(text) {
+        els.foot.textContent = "";
+        if (!text) {
+          els.foot.hidden = true;
+          return;
+        }
+        var code = document.createElement("code");
+        code.textContent = text;
+        els.foot.appendChild(code);
+        els.foot.hidden = false;
+      }
+
+      // 所有状态都保存为“结构 + i18n key”，切换语言时只需重绘，不重新请求。
+      function renderView() {
+        if (!currentView) {
+          return;
+        }
+
+        updateLangToggle();
+        showLayer();
+
+        if (currentView.kind === "loading") {
+          els.card.classList.add("is-loading");
+          els.card.classList.remove("is-error");
+          els.title.textContent = t("viewer.loadingTitle", "正在加载作品记录");
+          els.text.textContent =
+            currentView.stage === "template"
+              ? t("viewer.preparingTemplate", "记录读取成功，正在准备模板…")
+              : t("viewer.loadingText", "正在读取 questionData 记录…");
+          setMeta(currentView.useBaseMeta ? viewerMeta() : null);
+          els.detail.hidden = true;
+          els.detail.textContent = "";
+          els.actions.hidden = true;
+          els.retry.hidden = false;
+          els.login.hidden = true;
+          setFoot("");
+          els.layer.setAttribute("aria-busy", "true");
+          document.title = t("viewer.loadingDocTitle", "正在加载 · 作品记录预览");
+          return;
+        }
+
+        var spec = currentView.spec || {};
+        els.card.classList.remove("is-loading");
+        els.card.classList.add("is-error");
+        els.title.textContent = t(spec.titleKey, spec.titleFallback || "");
+
+        var message = spec.messageText || "";
+        if (!message && spec.messageKey) {
+          message = tf(spec.messageKey, spec.messageVars, spec.messageFallback || "");
+        }
+        if (!message) {
+          message = spec.messageFallback || "";
+        }
+        els.text.textContent = message;
+
+        setMeta(spec.useBaseMeta ? viewerMeta() : spec.meta || null);
+
+        var detail = spec.detailText || "";
+        if (!detail && spec.detailKey) {
+          detail = t(spec.detailKey, spec.detailFallback || "");
+        }
+        els.detail.hidden = !detail;
+        els.detail.textContent = detail;
+
+        els.actions.hidden = !!spec.hideActions;
+        els.retry.hidden = !!spec.hideRetry;
+        els.login.hidden = !spec.allowLogin || !canLogin();
+        els.retry.textContent = t("viewer.retry", "重新加载");
+        els.login.textContent = t("viewer.loginRetry", "登录后重试");
+        setFoot(
+          spec.footKey
+            ? tf(spec.footKey, spec.footVars, spec.footFallback || "")
+            : spec.footText || ""
+        );
+        els.layer.setAttribute("aria-busy", "false");
+        document.title = t("viewer.errorDocTitle", "预览失败 · 作品记录预览");
+      }
+
+      function showLoading(stage) {
+        currentView = {
+          kind: "loading",
+          stage: stage || "record",
+          useBaseMeta: true
+        };
+        renderView();
+      }
+
+      function setLoadingStage(stage) {
+        if (!currentView || currentView.kind !== "loading") {
+          return;
+        }
+        currentView.stage = stage || "record";
+        renderView();
+      }
+
+      function showError(spec) {
+        spec = spec || {};
+        currentView = { kind: "error", spec: spec };
+        renderView();
+        console.error(
+          "[viewer]",
+          els.title.textContent,
+          els.text.textContent,
+          els.detail.textContent || ""
+        );
+      }
+
+      function canLogin() {
+        return (
+          !localStorage.getItem("transweb-token") &&
+          window.aigcInterface &&
+          window.aigcInterface.adapter &&
+          typeof window.aigcInterface.adapter.login === "function" &&
+          typeof window.aigcInterface.openLoginDialog === "function"
+        );
+      }
+
+      function clearRenderTimer() {
+        if (current.renderTimer) {
+          clearTimeout(current.renderTimer);
+          current.renderTimer = null;
+        }
+      }
+
+      function resetContent() {
+        clearRenderTimer();
+        current.jsonText = "";
+        current.jsonValid = false;
+        current.jsonMeta = null;
+        current.jsonCopyButton = null;
+        current.jsonHint = null;
+        if (els.content) {
+          els.content.innerHTML = "";
+        }
+      }
+
+      /* ===================== 数据与渲染 ===================== */
+
+      function ensureDataApi() {
+        if (!window.webCpu || !window.WebTool || !window.aigcInterface) {
+          throw new Error(
+            t(
+              "viewer.engineMissingText",
+              "渲染引擎未加载，请确认 /index.js 可正常访问。"
+            )
+          );
+        }
+
+        if (window.aigcInterface.adapter) {
+          return;
+        }
+
+        try {
+          window.aigcInterface.init();
+        } catch (error) {
+          console.warn(
+            "[viewer] aigcInterface.init failed, fallback to data adapter:",
+            error
+          );
+        }
+
+        if (!window.aigcInterface.adapter) {
+          window.aigcInterface.adapter = window.webCpu.initAdapter({
+            getDataItem: {
+              url: window.webCpu.documentPrefix + "/user/queryQuestionData",
+              method: "get"
+            }
+          });
+        }
+
+        if (!window.aigcInterface.adapter) {
+          throw new Error(
+            t("viewer.apiNotInitialized", "数据接口未初始化")
+          );
+        }
+      }
+
+      function normalizeAccountData(result) {
+        if (result === null || result === undefined) {
+          return null;
+        }
+        if (typeof result === "object") {
+          return result;
+        }
+        if (typeof result !== "string") {
+          return null;
+        }
+
+        var parsed = null;
+        try {
+          parsed = window.WebTool.extractJSON(result);
+        } catch (error) {
+          parsed = null;
+        }
+        if (parsed === null || parsed === undefined) {
+          try {
+            parsed = JSON.parse(result);
+          } catch (error) {
+            parsed = null;
+          }
+        }
+        return parsed;
+      }
+
+      // 没有 template 时直接展示 result：合法 JSON 美化缩进，非 JSON 原样展示。
+      function buildJsonText(result) {
+        var parsed = null;
+        try {
+          parsed = normalizeAccountData(result);
+        } catch (error) {
+          parsed = null;
+        }
+
+        if (parsed !== null && parsed !== undefined) {
+          try {
+            return {
+              text: JSON.stringify(parsed, null, 2),
+              parsed: parsed,
+              valid: true
+            };
+          } catch (error) {
+            // 落到下面的原始字符串分支
+          }
+        }
+
+        if (typeof result === "string") {
+          return { text: result, parsed: null, valid: false };
+        }
+
+        if (result !== null && result !== undefined) {
+          try {
+            return {
+              text: JSON.stringify(result, null, 2),
+              parsed: result,
+              valid: true
+            };
+          } catch (error) {
+            // 落到空文本
+          }
+        }
+
+        return { text: "", parsed: null, valid: false };
+      }
+
+      function copyJsonText(text, button) {
+        if (!button) {
+          return;
+        }
+        var done = function (ok) {
+          button.dataset.busy = "1";
+          button.textContent = ok
+            ? t("viewer.copied", "已复制")
+            : t("viewer.copyFailed", "复制失败");
+          if (button.__copyTimer) {
+            clearTimeout(button.__copyTimer);
+          }
+          button.__copyTimer = setTimeout(function () {
+            button.__copyTimer = null;
+            delete button.dataset.busy;
+            button.textContent = t("viewer.copyJson", "复制 JSON");
+          }, 1600);
+        };
+        var fallback = function () {
+          try {
+            if (window.WebTool && typeof window.WebTool.copyString === "function") {
+              window.WebTool.copyString(text);
+              done(true);
+              return;
+            }
+          } catch (error) {
+            // 继续用 textarea 兜底
+          }
+          try {
+            var textarea = document.createElement("textarea");
+            textarea.value = text;
+            textarea.setAttribute("readonly", "");
+            textarea.style.position = "fixed";
+            textarea.style.left = "-9999px";
+            textarea.style.top = "0";
+            document.body.appendChild(textarea);
+            textarea.select();
+            var ok = document.execCommand("copy");
+            document.body.removeChild(textarea);
+            done(!!ok);
+          } catch (error) {
+            done(false);
+          }
+        };
+
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+          navigator.clipboard.writeText(text).then(function () {
+            done(true);
+          }, fallback);
+        } else {
+          fallback();
+        }
+      }
+
+      function refreshJsonLabels() {
+        if (!current.jsonText) {
+          return;
+        }
+        if (current.jsonMeta) {
+          current.jsonMeta.textContent =
+            current.dataId +
+            " · " +
+            tf(
+              "viewer.jsonChars",
+              { count: current.jsonText.length },
+              current.jsonText.length + " 字符"
+            );
+        }
+        if (current.jsonCopyButton && !current.jsonCopyButton.dataset.busy) {
+          current.jsonCopyButton.textContent = t("viewer.copyJson", "复制 JSON");
+        }
+        if (current.jsonHint) {
+          current.jsonHint.textContent = t(
+            "viewer.jsonRawHint",
+            "非标准 JSON，已显示原始内容"
+          );
+        }
+      }
+
+      function renderJsonView(info) {
+        var page = document.createElement("div");
+        page.className = "viewerJsonView";
+
+        var shell = document.createElement("section");
+        shell.className = "viewerJsonShell";
+        shell.setAttribute("aria-label", "JSON");
+
+        var bar = document.createElement("div");
+        bar.className = "viewerJsonBar";
+
+        var badge = document.createElement("span");
+        badge.className = "viewerJsonBadge";
+        badge.textContent = "JSON";
+
+        var meta = document.createElement("span");
+        meta.className = "viewerJsonMeta";
+
+        var copy = document.createElement("button");
+        copy.type = "button";
+        copy.className = "viewerJsonCopy";
+        copy.addEventListener("click", function () {
+          copyJsonText(info.text, copy);
+        });
+
+        bar.appendChild(badge);
+        bar.appendChild(meta);
+        bar.appendChild(copy);
+
+        var pre = document.createElement("pre");
+        pre.className = "viewerJsonBody";
+        pre.tabIndex = 0;
+        pre.textContent = info.text;
+
+        shell.appendChild(bar);
+        shell.appendChild(pre);
+
+        var hint = null;
+        if (!info.valid) {
+          hint = document.createElement("p");
+          hint.className = "viewerJsonHint";
+          shell.appendChild(hint);
+        }
+
+        page.appendChild(shell);
+        els.content.appendChild(page);
+
+        current.jsonMeta = meta;
+        current.jsonCopyButton = copy;
+        current.jsonHint = hint;
+        refreshJsonLabels();
+      }
+
+      function showJsonResult(result, record) {
+        if (result === null || result === undefined || result === "") {
+          showError({
+            titleKey: "viewer.invalidJsonTitle",
+            titleFallback: "记录内容不是合法 JSON",
+            messageKey: "viewer.emptyResult",
+            messageFallback: "result 为空",
+            useBaseMeta: true
+          });
+          return;
+        }
+
+        var info = buildJsonText(result);
+        if (!info.text) {
+          showError({
+            titleKey: "viewer.invalidJsonTitle",
+            titleFallback: "记录内容不是合法 JSON",
+            messageKey: "viewer.emptyResult",
+            messageFallback: "result 为空",
+            useBaseMeta: true
+          });
+          return;
+        }
+
+        current.accountData = info.parsed;
+        current.record = record || null;
+        currentView = null;
+        hideLayer();
+        resetContent();
+        current.jsonText = info.text;
+        current.jsonValid = info.valid;
+        renderJsonView(info);
+
+        window.__VIEWER__ = {
+          dataId: current.dataId,
+          template: "",
+          record: current.record,
+          accountData: current.accountData,
+          reload: load
+        };
+
+        document.title =
+          "JSON · " + (pickTitle(info.parsed) || current.dataId);
+        console.info("[viewer] json", {
+          dataId: current.dataId,
+          chars: info.text.length,
+          valid: info.valid
+        });
+      }
+
+      function pickTitle(accountData) {
+        if (!accountData || typeof accountData !== "object") {
+          return "";
+        }
+        var keys = ["title", "name", "question", "topic"];
+        for (var i = 0; i < keys.length; i++) {
+          var value = accountData[keys[i]];
+          if (typeof value === "string" && value.trim()) {
+            return truncate(value.trim(), 60);
+          }
+        }
+        return "";
+      }
+
+      function mountTemplate(templateText, accountData) {
+        var elem = els.content;
+        var mountRequestId = current.requestId;
+        resetContent();
+
+        var app = {
+          className: "ElementVueItem",
+          task: {
+            style: {
+              overflow: "auto"
+            },
+            template: templateText,
+            data: {
+              accountData: accountData
+            }
+          }
+        };
+
+        var rendered = false;
+        current.renderTimer = setTimeout(function () {
+          if (rendered || mountRequestId !== current.requestId) {
+            return;
+          }
+          showError({
+            titleKey: "viewer.templateTimeoutTitle",
+            titleFallback: "模板渲染超时",
+            messageKey: "viewer.templateTimeoutText",
+            messageVars: { seconds: Math.round(RENDER_TIMEOUT / 1000) },
+            messageFallback:
+              "模板已加载，但超过 " +
+              Math.round(RENDER_TIMEOUT / 1000) +
+              " 秒仍未完成渲染。请检查模板依赖与控制台错误。",
+            detailKey: "viewer.templateTimeoutDetail",
+            detailFallback: "可尝试重新加载；若模板依赖外部资源，请确认资源可访问。",
+            useBaseMeta: true
+          });
+        }, RENDER_TIMEOUT);
+
+        try {
+          window.webCpu.updateView(elem, app, function () {
+            if (mountRequestId !== current.requestId) {
+              return;
+            }
+            rendered = true;
+            clearRenderTimer();
+            // 模板已就绪：语言切换不应再把 loading 层显示出来。
+            currentView = null;
+            /* 等两帧再淡出 loading 层：慢设备上模板首次绘制可能还没完成样式
+               计算，立即淡出会露出一瞬「无样式」的页面。 */
+            requestAnimationFrame(function () {
+              requestAnimationFrame(function () {
+                if (mountRequestId !== current.requestId) return;
+                waitForTemplateShell(function () {
+                  if (mountRequestId !== current.requestId) return;
+                  hideLayer();
+                });
+              });
+            });
+            document.title =
+              pickTitle(accountData) || t("viewer.title", "作品记录预览");
+            console.info("[viewer] rendered", {
+              dataId: current.dataId,
+              template: getTemplateLabel()
+            });
+          });
+        } catch (error) {
+          clearRenderTimer();
+          if (mountRequestId !== current.requestId) {
+            return;
+          }
+          showError({
+            titleKey: "viewer.templateRenderFailedTitle",
+            titleFallback: "模板渲染失败",
+            messageText: error && error.message ? error.message : String(error),
+            useBaseMeta: true
+          });
+        }
+      }
+
+      function load() {
+        var requestId = ++current.requestId;
+
+        current.dataId = readQuery("dataId") || readQuery("id");
+        current.template = readQuery("template") || readQuery("templateUrl");
+
+        if (!current.dataId) {
+          showError({
+            titleKey: "viewer.missingDataIdTitle",
+            titleFallback: "缺少 dataId 参数",
+            messageKey: "viewer.missingDataIdText",
+            messageFallback:
+              "预览地址需要提供 dataId；template 可选，省略时直接显示 JSON。",
+            hideActions: true,
+            useBaseMeta: false,
+            footKey: "viewer.example",
+            footFallback:
+              "示例：viewer.html?dataId=记录ID（template 可省略，省略时显示 JSON）"
+          });
+          return;
+        }
+
+        try {
+          ensureDataApi();
+        } catch (error) {
+          showError({
+            titleKey: "viewer.engineMissingTitle",
+            titleFallback: "渲染引擎未加载",
+            messageText: error && error.message ? error.message : String(error),
+            hideActions: true,
+            useBaseMeta: true,
+            footKey: "viewer.engineMissingFoot",
+            footFallback: "请确认 /index.js 与 /transweb/components/ 可正常访问。"
+          });
+          return;
+        }
+
+        if (typeof window.aigcInterface.getDataItem !== "function") {
+          showError({
+            titleKey: "viewer.apiUnavailableTitle",
+            titleFallback: "数据接口不可用",
+            messageKey: "viewer.apiUnavailableText",
+            messageFallback:
+              "当前运行环境缺少 aigcInterface.getDataItem，请确认 /index.js 版本。",
+            hideActions: true,
+            useBaseMeta: true
+          });
+          return;
+        }
+
+        resetContent();
+        showLoading("record");
+
+        window.aigcInterface.getDataItem(
+          current.dataId,
+          function (result, record) {
+            if (requestId !== current.requestId) {
+              return;
+            }
+
+            current.record = record || null;
+
+            // 没有 template：不进入模板渲染，直接把 result 作为 JSON 字符串展示。
+            if (!current.template) {
+              showJsonResult(result, record);
+              return;
+            }
+
+            var accountData = normalizeAccountData(result);
+            if (
+              accountData === null ||
+              accountData === undefined ||
+              typeof accountData !== "object"
+            ) {
+              showError({
+                titleKey: "viewer.invalidJsonTitle",
+                titleFallback: "记录内容不是合法 JSON",
+                messageKey: "viewer.invalidJsonText",
+                messageFallback:
+                  "已查询到 questionData 记录，但 result 字段无法解析为 JSON 对象。",
+                detailKey:
+                  result === null || result === undefined
+                    ? "viewer.emptyResult"
+                    : "",
+                detailFallback:
+                  result === null || result === undefined ? "result 为空" : "",
+                detailText:
+                  result === null || result === undefined
+                    ? ""
+                    : truncate(
+                        typeof result === "string"
+                          ? result
+                          : JSON.stringify(result),
+                        600
+                      ),
+                useBaseMeta: true
+              });
+              return;
+            }
+
+            current.accountData = accountData;
+            window.__VIEWER__ = {
+              dataId: current.dataId,
+              template: current.template,
+              record: current.record,
+              accountData: current.accountData,
+              reload: load
+            };
+
+            setLoadingStage("template");
+
+            resolveTemplate(current.template)
+              .then(function (templateText) {
+                if (requestId !== current.requestId) {
+                  return;
+                }
+                if (!looksLikeTemplate(templateText)) {
+                  throw new Error(
+                    t(
+                      "viewer.templateInvalid",
+                      "template 内容不是有效的 Vue 单文件组件"
+                    )
+                  );
+                }
+                /* 生成协议允许 code 为「一行一个元素」的字符串数组；
+                   模板（尤其旧版 reviewer）只接受字符串，这里统一拼好再挂载。 */
+                if (accountData && Array.isArray(accountData.code)) {
+                  try {
+                    accountData.code = accountData.code.join("\n");
+                  } catch (error) {
+                    /* 拼接失败时保持原值，由模板侧兜底 */
+                  }
+                }
+                mountTemplate(templateText, accountData);
+              })
+              .catch(function (error) {
+                if (requestId !== current.requestId) {
+                  return;
+                }
+                showError({
+                  titleKey: "viewer.templateLoadFailedTitle",
+                  titleFallback: "模板加载失败",
+                  messageText:
+                    error && error.message ? error.message : String(error),
+                  useBaseMeta: true
+                });
+              });
+          },
+          function (error) {
+            if (requestId !== current.requestId) {
+              return;
+            }
+            var message =
+              error && error.message ? error.message : String(error);
+            var notFound = /Data not found/i.test(message);
+            showError({
+              titleKey: notFound
+                ? "viewer.recordNotFoundTitle"
+                : "viewer.queryFailedTitle",
+              titleFallback: notFound ? "未找到可预览的记录" : "记录查询失败",
+              messageText: notFound ? "" : message,
+              messageKey: notFound
+                ? "viewer.recordNotFoundText"
+                : "viewer.queryFailedText",
+              messageFallback: notFound
+                ? "记录不存在、没有访问权限，或尚未分享。若这是你的作品，请先登录后重试。"
+                : "请稍后重试。",
+              allowLogin: true,
+              useBaseMeta: true,
+              footKey: notFound ? "viewer.recordNotFoundFoot" : "",
+              footFallback: notFound
+                ? "未登录时只能预览已分享（isShare）的记录。"
+                : ""
+            });
+          }
+        );
+      }
+
+      /* ===================== 事件绑定与启动 ===================== */
+
+      function bindEvents() {
+        els.retry.addEventListener("click", load);
+
+        els.login.addEventListener("click", function () {
+          if (!canLogin()) {
+            return;
+          }
+          try {
+            window.aigcInterface.openLoginDialog(document.body, function (userData) {
+              try {
+                if (userData && userData.account) {
+                  localStorage.setItem("account", userData.account);
+                  webCpu.saveUserInfoToStorage(userData);
+                }
+              } catch (error) {}
+              load();
+            });
+          } catch (error) {
+            console.warn("[viewer] open login dialog failed:", error);
+          }
+        });
+
+        if (els.langToggle) {
+          els.langToggle.addEventListener("click", function () {
+            setLang(getLang() === "en" ? "zh" : "en");
+          });
+        }
+
+        // loader.js 切换语言时会派发 applangchange；重绘状态层与按钮文案。
+        window.addEventListener("applangchange", function () {
+          mergeMessages();
+          updateLangToggle();
+          renderView();
+          refreshJsonLabels();
+        });
+
+        // 入口模板里的下载指令仍然保留：在页面域内执行下载，避免跨域 SecurityError。
+        window.addEventListener("message", function (event) {
+          if (event.data && event.data.action === "CROSS_DOMAIN_DOWNLOAD") {
+            if (window.WebTool && typeof window.WebTool.downloadString === "function") {
+              window.WebTool.downloadString(
+                event.data.blob,
+                event.data.name,
+                event.data.mimeType
+              );
+            }
+          }
+        });
+      }
+
+      function startWhenI18nReady() {
+        var started = false;
+        var start = function () {
+          if (started) {
+            return;
+          }
+          started = true;
+          // 把 /i18n 词表合并进 webCpu.messages，保证旧版登录校验文案
+          // 与 loginDialog.vue / loginBar.vue 使用同一份中英文数据。
+          mergeMessages();
+          updateLangToggle();
+          load();
+        };
+
+        if (typeof window.__i18nReady === "function") {
+          window.__i18nReady(start);
+          // loader.js 内部有 3s 兜底；这里再加一层，避免词表请求挂起时一直空白。
+          setTimeout(start, 4000);
+        } else {
+          start();
+        }
+      }
+
+      function boot() {
+        cacheElements();
+        bindEvents();
+        updateLangToggle();
+        startWhenI18nReady();
+      }
+
+      if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", boot);
+      } else {
+        boot();
+      }
+    })();
+  </script>
+</body>
+
+</html>

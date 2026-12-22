@@ -454,6 +454,7 @@
       <!-- 结果展示面板 -->
       <div
         class="wizard-result-panel tw-overflow-hidden"
+        :class="{ 'wizard-result-panel--data-view': dataView }"
         :style="{
           height: resultPanelHeight,
           'margin-top': '0px',
@@ -927,6 +928,26 @@
   overflow: hidden;
   transition: box-shadow 0.25s ease, border-color 0.25s ease;
   z-index: 1;
+}
+
+/* 移动端结果区域 — 去卡片化，仅保留顶部分隔线，留白由结果组件控制 */
+@media (max-width: 767px) {
+  .wizard-result-panel {
+    background: transparent;
+    border: none;
+    border-top: 1px solid var(--academic-border-strong);
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  /* dataView 分享页不显示分隔线 */
+  .wizard-result-panel--data-view,
+  .wizard-result-panel--data-view:hover {
+    border-top-color: transparent;
+  }
 }
 
 .wizard-input-panel:hover {
@@ -1613,8 +1634,7 @@
    响应式微调
    ============================================ */
 @media (max-width: 640px) {
-  .wizard-input-panel,
-  .wizard-result-panel {
+  .wizard-input-panel {
     border-radius: 16px;
   }
 
@@ -1684,7 +1704,7 @@
 }
 
 /* Muse 风格统一：品牌蓝控件、弹窗与表单 */
-:deep(.el-button--primary) {
+.el-button--primary {
   --el-button-bg-color: #0066CC;
   --el-button-border-color: #0066CC;
   --el-button-hover-bg-color: #0052A3;
@@ -1694,39 +1714,39 @@
   border-radius: 999px;
 }
 
-:deep(.el-dialog) {
+.el-dialog {
   border-radius: 16px !important;
   overflow: hidden;
   box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.18) !important;
 }
 
-:deep(.el-dialog__header) {
+.el-dialog__header {
   margin-right: 0;
   padding: 20px 24px 12px;
   border-bottom: 1px solid #EEF3F0;
 }
 
-:deep(.el-dialog__title) {
+.el-dialog__title {
   font-weight: 700;
   font-size: 1.125rem;
   color: #0f172a;
 }
 
-:deep(.el-dialog__body) {
+.el-dialog__body {
   padding: 20px 24px;
 }
 
-:deep(.el-dialog__footer) {
+.el-dialog__footer {
   padding: 12px 24px 20px;
   border-top: 1px solid #EEF3F0;
 }
 
-:deep(.el-select__wrapper),
-:deep(.el-input__wrapper) {
+.el-select__wrapper,
+.el-input__wrapper {
   border-radius: 10px;
 }
 
-:deep(.el-tag) {
+.el-tag {
   --el-tag-bg-color: #f0f9ff;
   --el-tag-border-color: #BAE6FD;
   --el-tag-text-color: #0052A3;
@@ -1829,6 +1849,7 @@ export default {
       accountData: {},
       flag: WebTool.adjustSize([false, false, true]),
       isSolo: WebTool.urlQuery(location.href, "solo"),
+      dataView: WebTool.urlQuery(location.href, "dataView"),
       defaultTemplate: "",
       dataEditable: true,
       title: "...",
@@ -1994,7 +2015,11 @@ export default {
       );
     },
     updateVersionList: function (versionId, callback) {
-      versionId = versionId || JSON.stringify(this.accountData);
+      /* 打开已有记录时优先使用记录自己的 versionId；不要用页面重新序列化后的内容哈希，
+         否则 traceVersions 可能命中另一条版本记录，响应 _id 也就不是 dataId。 */
+      const loadedVersion = this.currentVersion || "";
+      versionId = versionId || loadedVersion || JSON.stringify(this.accountData);
+      const pinnedVersion = !!(loadedVersion && versionId === loadedVersion);
       aigcInterface.getHistoryVersion(versionId, (tData) => {
         if (tData && tData.ret === 0) {
           tData.data = tData.data || [];
@@ -2012,6 +2037,11 @@ export default {
                 break;
               }
             }
+            if (typeof callback === "function") {
+              callback();
+            }
+          } else if (pinnedVersion) {
+            /* 打开已有版本但 trace 没有返回：只展示当前内容，不再自动新建版本记录。 */
             if (typeof callback === "function") {
               callback();
             }
@@ -2483,7 +2513,7 @@ ${JSON.stringify(this.accountData)}
           this.content.outputText = JSON.stringify(parsed);
           this.$nextTick(() => {
             if (!flag && this.dataEditable) {
-              this.updateVersionList(this.content.outputText, () => {
+              this.updateVersionList(this.currentVersion || this.content.outputText, () => {
                 this.updateResult(parsed);
               });
             } else {
@@ -2543,15 +2573,17 @@ ${JSON.stringify(this.accountData)}
       let elem = this.$refs.resultComponentItem;
       aigcInterface.updateResultView(json, app, elem);
     },
-    updateLoadingTips: function (result) {
+    updateLoadingTips: function (result, reasoning) {
       if (
         this.currentTipsItem &&
         this.currentTipsItem.card &&
         this.currentTipsItem.card.task
       ) {
-        this.currentTipsItem.card.task.vueItem =
-          this.currentTipsItem.card.task.vueItem || {};
-        this.currentTipsItem.card.task.vueItem.result = result;
+        const task = this.currentTipsItem.card.task;
+        task.vueItem = task.vueItem || {};
+        if (result !== undefined) task.vueItem.result = result;
+        // 等待页会边收边铺开模型的思考内容（reason_content）
+        if (reasoning !== undefined) task.vueItem.reasonContent = reasoning;
       }
     },
     inputExampleText: function (item) {
@@ -2567,9 +2599,13 @@ ${JSON.stringify(this.accountData)}
       this.versionList = [];
       this.abortController = await aigcInterface.streamRequest(query, {
         immediateFinish: true,
-        onMessage: (message) => {
+        onMessage: (message, chars, reasoning) => {
           this.responseText = message;
-          this.updateLoadingTips(message);
+          this.updateLoadingTips(message, reasoning);
+        },
+        // 正文开始前只有 reasoning_content，单独推给等待页，别让用户干等进度条
+        onReasoning: (reasoning) => {
+          this.updateLoadingTips(undefined, reasoning);
         },
         onStreamFinished: (result) => {
           this.switchResultStatus(result);
@@ -2727,7 +2763,7 @@ ${JSON.stringify(this.accountData)}
     let auto = WebTool.urlQuery(location.href, "auto");
     let caseUrl = WebTool.urlQuery(location.href, "caseUrl");
     let dataId = WebTool.urlQuery(location.href, "dataId");
-
+    let id = WebTool.urlQuery(location.href, "id");
     if (this.accountData && Object.keys(this.accountData).length !== 0) {
       this.isStreaming = true;
       this.switchResultStatus(this.accountData);
@@ -2735,7 +2771,7 @@ ${JSON.stringify(this.accountData)}
       this.isStreaming = true;
       let d = await WebTool.fetchHtmlDataSmart(caseUrl);
       this.switchResultStatus(d.data);
-    } else if (dataId) {
+    } else if (dataId && id === this.query.documentId) {
       aigcInterface.getDataItem(dataId, (result, tData) => {
         this.isStreaming = true;
         this.currentVersion = tData.versionId;

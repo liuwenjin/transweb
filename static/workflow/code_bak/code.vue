@@ -1144,7 +1144,7 @@ export default {
 }
 
 /* Select Dropdown Tags Enhancement */
-:deep(.el-select__tags .el-tag) {
+.el-select__tags .el-tag {
   background: linear-gradient(135deg, #f0f9ff, #f6f9f7) !important;
   border: 1px solid rgba(56, 189, 248, 0.4) !important;
   box-shadow: inset 0 1px 3px rgba(255, 255, 255, 0.9),
@@ -1155,25 +1155,25 @@ export default {
   transition: all 0.2s ease;
 }
 
-:deep(.el-select__tags .el-tag:hover) {
+.el-select__tags .el-tag:hover {
   box-shadow: inset 0 1px 3px rgba(255, 255, 255, 0.9),
     0 3px 8px rgba(0, 102, 204, 0.2) !important;
   transform: translateY(-1px);
 }
 
-.custom-select-no-border :deep(.el-select__wrapper) {
+.custom-select-no-border .el-select__wrapper {
   box-shadow: none !important;
   border: none !important;
   background: transparent !important;
   padding: 6px 8px !important;
 }
 
-.custom-select-no-border :deep(.el-select__wrapper:hover) {
+.custom-select-no-border .el-select__wrapper:hover {
   background: rgba(240, 249, 255, 0.5) !important;
   border-radius: 10px !important;
 }
 
-.mobile-select-bordered :deep(.el-select__wrapper) {
+.mobile-select-bordered .el-select__wrapper {
   border: 1px solid #e0f2fe !important;
   border-radius: 12px !important;
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.02) !important;
@@ -1181,12 +1181,12 @@ export default {
   transition: all 0.3s ease !important;
 }
 
-.mobile-select-bordered :deep(.el-select__wrapper:hover) {
+.mobile-select-bordered .el-select__wrapper:hover {
   border-color: #7DD3FC !important;
   box-shadow: 0 0 0 3px rgba(125, 211, 252, 0.2) !important;
 }
 
-.mobile-select-bordered :deep(.el-select__wrapper.is-focused) {
+.mobile-select-bordered .el-select__wrapper.is-focused {
   border-color: #0066CC !important;
   box-shadow: 0 0 0 3px rgba(0, 102, 204, 0.2) !important;
 }
@@ -1196,7 +1196,7 @@ export default {
 }
 
 /* --- Cyber/Neon Timeline & Milestones --- */
-.custom-cyber-steps :deep(.el-step__line) {
+.custom-cyber-steps .el-step__line {
   background: linear-gradient(90deg, #0066CC, #0066CC) !important;
   height: 6px !important;
   top: 13px !important;
@@ -1206,12 +1206,12 @@ export default {
   transition: opacity 0.5s ease;
 }
 
-.custom-cyber-steps :deep(.el-step__head.is-success .el-step__line),
-.custom-cyber-steps :deep(.el-step__head.is-process .el-step__line) {
+.custom-cyber-steps .el-step__head.is-success .el-step__line,
+.custom-cyber-steps .el-step__head.is-process .el-step__line {
   opacity: 1;
 }
 
-.custom-cyber-steps :deep(.el-step__icon) {
+.custom-cyber-steps .el-step__icon {
   width: 32px !important;
   height: 32px !important;
   border-radius: 50% !important;
@@ -1223,18 +1223,18 @@ export default {
   box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
 }
 
-.custom-cyber-steps :deep(.el-step__icon-inner) {
+.custom-cyber-steps .el-step__icon-inner {
   display: none !important;
 }
 
-.custom-cyber-steps :deep(.el-step__head.is-success .el-step__icon) {
+.custom-cyber-steps .el-step__head.is-success .el-step__icon {
   background: linear-gradient(135deg, #0066CC, #0052A3) !important;
   border: none !important;
   box-shadow: 0 0 15px rgba(56, 189, 248, 0.6),
     inset 0 2px 4px rgba(255, 255, 255, 0.4) !important;
 }
 
-.custom-cyber-steps :deep(.el-step__head.is-success .el-step__icon::before) {
+.custom-cyber-steps .el-step__head.is-success .el-step__icon::before {
   content: "\F26A";
   font-family: "bootstrap-icons";
   color: #ffffff !important;
@@ -1247,7 +1247,7 @@ export default {
   transform: translate(-50%, -50%);
 }
 
-.custom-cyber-steps :deep(.el-step__head.is-process .el-step__icon) {
+.custom-cyber-steps .el-step__head.is-process .el-step__icon {
   background: linear-gradient(135deg, #0066CC, #004C99) !important;
   border: none !important;
   box-shadow: 0 0 20px rgba(168, 85, 247, 0.7),
@@ -1255,7 +1255,7 @@ export default {
   animation: pulse-glow 2s infinite;
 }
 
-.custom-cyber-steps :deep(.el-step__head.is-process .el-step__icon::before) {
+.custom-cyber-steps .el-step__head.is-process .el-step__icon::before {
   content: "\F4E1";
   font-family: "bootstrap-icons";
   color: #ffffff !important;
@@ -1371,34 +1371,34 @@ export default {
 }
 
 /* Muse 风格统一：弹窗、主按钮、表单控件 */
-:deep(.el-dialog) {
+.el-dialog {
   border-radius: 16px !important;
   overflow: hidden;
   box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.18) !important;
 }
 
-:deep(.el-dialog__header) {
+.el-dialog__header {
   margin-right: 0;
   padding: 20px 24px 12px;
   border-bottom: 1px solid #EEF3F0;
 }
 
-:deep(.el-dialog__title) {
+.el-dialog__title {
   font-weight: 700;
   font-size: 1.125rem;
   color: #0f172a;
 }
 
-:deep(.el-dialog__body) {
+.el-dialog__body {
   padding: 20px 24px;
 }
 
-:deep(.el-dialog__footer) {
+.el-dialog__footer {
   padding: 12px 24px 20px;
   border-top: 1px solid #EEF3F0;
 }
 
-:deep(.el-button--primary) {
+.el-button--primary {
   --el-button-bg-color: #0066CC;
   --el-button-border-color: #0066CC;
   --el-button-hover-bg-color: #0052A3;
@@ -1408,12 +1408,12 @@ export default {
   border-radius: 999px;
 }
 
-:deep(.el-select__wrapper),
-:deep(.el-input__wrapper) {
+.el-select__wrapper,
+.el-input__wrapper {
   border-radius: 10px;
 }
 
-:deep(.el-tag) {
+.el-tag {
   --el-tag-bg-color: #f0f9ff;
   --el-tag-border-color: #BAE6FD;
   --el-tag-text-color: #0052A3;

@@ -1,0 +1,1089 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>微信登录 · TransWeb</title>
+  <style>
+    :root {
+      --wx-ink: #191817;
+      --wx-ink-soft: #2b2b31;
+      --wx-paper: #f7f4ec;
+      --wx-card: #fcfaf3;
+      --wx-line: #ded7c7;
+      --wx-gray: #6e6a60;
+      --wx-light: #a6a196;
+      --wx-red: #c33a1e;
+      --wx-red-dark: #a62f17;
+      --wx-serif: "Source Han Serif SC", "Noto Serif SC", "Songti SC", "STSong",
+        Georgia, serif;
+      --wx-sans: Inter, -apple-system, BlinkMacSystemFont, "Helvetica Neue",
+        Arial, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --wx-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas,
+        monospace;
+      --wx-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    [hidden] {
+      display: none !important;
+    }
+
+    html,
+    body {
+      min-height: 100%;
+    }
+
+    body {
+      margin: 0;
+      padding:
+        max(24px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(24px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+      background: var(--wx-paper);
+      color: var(--wx-ink);
+      font-family: var(--wx-sans);
+      font-size: 14px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .wxAuthPage {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      min-height: calc(100vh - 48px);
+    }
+
+    .wxAuthCard {
+      width: 100%;
+      max-width: 420px;
+      margin: 0 auto;
+      padding: 24px 22px 20px;
+      border: 1px solid var(--wx-line);
+      border-top: 2px solid var(--wx-red);
+      background: var(--wx-card);
+      box-shadow: 0 18px 40px rgba(27, 27, 25, 0.08);
+    }
+
+    .wxAuthKicker {
+      margin: 0 0 10px;
+      color: var(--wx-red);
+      font-family: var(--wx-mono);
+      font-size: 10px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+    }
+
+    .wxAuthTitle {
+      margin: 0 0 6px;
+      color: var(--wx-ink);
+      font-family: var(--wx-serif);
+      font-size: 28px;
+      font-weight: 600;
+      line-height: 1.2;
+      letter-spacing: 0.02em;
+    }
+
+    .wxAuthSub {
+      margin: 0 0 18px;
+      padding: 0 0 16px;
+      border-bottom: 1px solid var(--wx-line);
+      color: var(--wx-gray);
+      font-size: 12.5px;
+      line-height: 1.6;
+    }
+
+    .wxView {
+      padding: 4px 0 0;
+    }
+
+    .wxViewLead {
+      margin: 0 0 14px;
+      color: var(--wx-ink);
+      font-size: 14px;
+      line-height: 1.7;
+    }
+
+    .wxField {
+      display: block;
+      margin: 0 0 12px;
+    }
+
+    .wxField > span:first-child {
+      display: block;
+      margin: 0 0 6px;
+      color: var(--wx-gray);
+      font-family: var(--wx-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+    }
+
+    .wxField input {
+      width: 100%;
+      height: 46px;
+      margin: 0;
+      padding: 0 12px;
+      border: 1px solid var(--wx-line);
+      border-radius: 0;
+      outline: none;
+      background: var(--wx-paper);
+      color: var(--wx-ink);
+      font-family: var(--wx-sans);
+      font-size: 16px;
+      letter-spacing: 0.02em;
+      box-shadow: none;
+      transition: border-color 0.2s ease;
+    }
+
+    .wxField input:focus {
+      border-color: var(--wx-ink);
+    }
+
+    .wxField input::placeholder {
+      color: var(--wx-light);
+      font-size: 14px;
+    }
+
+    .wxCodeRow {
+      display: flex;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .wxCodeRow input {
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+
+    .wxCodeBtn {
+      flex: 0 0 auto;
+      min-width: 104px;
+      height: 46px;
+      margin: 0;
+      padding: 0 12px;
+      border: 1px solid var(--wx-ink);
+      border-radius: 0;
+      background: transparent;
+      color: var(--wx-ink);
+      font-family: var(--wx-sans);
+      font-size: 12.5px;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: background-color 0.2s ease, color 0.2s ease;
+    }
+
+    .wxCodeBtn:hover {
+      background: var(--wx-ink);
+      color: var(--wx-card);
+    }
+
+    .wxCodeBtn:disabled {
+      border-color: var(--wx-line);
+      background: transparent;
+      color: var(--wx-light);
+      cursor: default;
+    }
+
+    .wxAgree {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      min-height: 40px;
+      margin: 4px 0 10px;
+      color: var(--wx-gray);
+      font-size: 12px;
+      line-height: 1.5;
+      cursor: pointer;
+    }
+
+    .wxAgree input {
+      position: relative;
+      flex: 0 0 auto;
+      width: 18px;
+      height: 18px;
+      margin: 2px 0 0;
+      appearance: none;
+      -webkit-appearance: none;
+      border: 1px solid var(--wx-ink);
+      border-radius: 0;
+      background: var(--wx-card);
+      cursor: pointer;
+    }
+
+    .wxAgree input:checked {
+      background: var(--wx-ink);
+    }
+
+    .wxAgree input:checked::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 6px;
+      width: 4px;
+      height: 9px;
+      border: solid var(--wx-card);
+      border-width: 0 2px 2px 0;
+      transform: rotate(45deg);
+    }
+
+    .wxAgree a {
+      color: var(--wx-ink);
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+
+    .wxPrimary {
+      display: block;
+      width: 100%;
+      height: 46px;
+      margin: 10px 0 0;
+      padding: 0 16px;
+      border: 1px solid var(--wx-red);
+      border-radius: 0;
+      background: var(--wx-red);
+      color: #ffffff;
+      font-family: var(--wx-sans);
+      font-size: 13px;
+      font-weight: 500;
+      letter-spacing: 0.06em;
+      cursor: pointer;
+      transition: background-color 0.2s ease, border-color 0.2s ease;
+    }
+
+    .wxPrimary:hover {
+      background: var(--wx-red-dark);
+      border-color: var(--wx-red-dark);
+    }
+
+    .wxPrimary:disabled {
+      border-color: var(--wx-line);
+      background: #e6e0d3;
+      color: #8a857b;
+      cursor: default;
+    }
+
+    .wxSecondary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 40px;
+      margin: 8px 0 0;
+      padding: 0 10px;
+      color: var(--wx-gray);
+      font-size: 12px;
+      text-decoration: underline;
+      text-underline-offset: 3px;
+      cursor: pointer;
+    }
+
+    .wxSecondary:hover {
+      color: var(--wx-red);
+    }
+
+    .wxError {
+      margin: 10px 0 0;
+      color: var(--wx-red);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+
+    .wxHint {
+      margin: 6px 0 0;
+      color: var(--wx-light);
+      font-family: var(--wx-mono);
+      font-size: 10.5px;
+      letter-spacing: 0.04em;
+      line-height: 1.5;
+    }
+
+    .wxActions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 14px 0 0;
+    }
+
+    .wxActions .wxPrimary {
+      flex: 1 1 auto;
+      width: auto;
+      margin: 0;
+    }
+
+    .wxLoading {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 28px 0 20px;
+      color: var(--wx-gray);
+      font-family: var(--wx-mono);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-align: center;
+    }
+
+    .wxSpinner {
+      width: 24px;
+      height: 24px;
+      border: 2px solid var(--wx-line);
+      border-top-color: var(--wx-red);
+      border-radius: 50%;
+      animation: wxAuthSpin 0.8s linear infinite;
+    }
+
+    @keyframes wxAuthSpin {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+
+    .wxSuccessIcon {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 48px;
+      height: 48px;
+      margin: 6px 0 14px;
+      border: 1px solid var(--wx-red);
+      background: rgba(195, 58, 30, 0.06);
+      color: var(--wx-red);
+      font-size: 24px;
+      line-height: 1;
+    }
+
+    .wxPhone {
+      margin: 0 0 14px;
+      padding: 12px 14px;
+      border: 1px solid var(--wx-line);
+      background: var(--wx-paper);
+      color: var(--wx-ink);
+      font-family: var(--wx-mono);
+      font-size: 16px;
+      letter-spacing: 0.12em;
+    }
+
+    .wxAuthFoot {
+      margin: 18px 0 0;
+      padding: 14px 0 0;
+      border-top: 1px solid var(--wx-line);
+      color: var(--wx-light);
+      font-family: var(--wx-mono);
+      font-size: 9.5px;
+      letter-spacing: 0.08em;
+      line-height: 1.6;
+      text-transform: uppercase;
+    }
+
+    @media (max-width: 420px) {
+      body {
+        padding: 14px 12px 24px;
+      }
+
+      .wxAuthCard {
+        padding: 20px 16px 16px;
+      }
+
+      .wxAuthTitle {
+        font-size: 24px;
+      }
+
+      .wxCodeBtn {
+        min-width: 92px;
+        padding: 0 8px;
+        font-size: 12px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        transition-duration: 0.01ms !important;
+        animation-duration: 0.01ms !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="wxAuthPage">
+    <section class="wxAuthCard" aria-live="polite">
+      <p class="wxAuthKicker">TRANSWEB · WECHAT</p>
+      <h1 class="wxAuthTitle" data-i18n="title">微信登录</h1>
+      <p class="wxAuthSub" data-i18n="sub">使用微信授权完成登录，首次登录需绑定手机号。</p>
+
+      <section id="viewLoading" class="wxView">
+        <div class="wxLoading">
+          <span class="wxSpinner" aria-hidden="true"></span>
+          <span data-i18n="loading">正在处理微信授权…</span>
+        </div>
+      </section>
+
+      <section id="viewMock" class="wxView" hidden>
+        <p class="wxViewLead" data-i18n="mockHint">
+          开发模式：点击下方按钮模拟微信授权。
+        </p>
+        <button id="mockBtn" class="wxPrimary" type="button" data-i18n="mockBtn">
+          模拟微信授权
+        </button>
+      </section>
+
+      <section id="viewBind" class="wxView" hidden>
+        <p class="wxViewLead" data-i18n="bindLead">首次登录需绑定手机号。</p>
+        <label class="wxField">
+          <span data-i18n="phoneLabel">手机号</span>
+          <input
+            id="phoneInput"
+            type="tel"
+            inputmode="tel"
+            maxlength="11"
+            autocomplete="tel"
+            placeholder="请输入手机号"
+            data-i18n-placeholder="phonePlaceholder"
+          />
+        </label>
+        <label class="wxField">
+          <span data-i18n="codeLabel">验证码</span>
+          <span class="wxCodeRow">
+            <input
+              id="codeInput"
+              type="text"
+              inputmode="numeric"
+              maxlength="6"
+              autocomplete="one-time-code"
+              placeholder="6 位验证码"
+              data-i18n-placeholder="codePlaceholder"
+            />
+            <button id="sendCodeBtn" class="wxCodeBtn" type="button" data-i18n="sendCode">
+              获取验证码
+            </button>
+          </span>
+        </label>
+        <p id="mockCodeHint" class="wxHint" hidden data-i18n="mockCode">
+          开发模式验证码：123456
+        </p>
+        <label class="wxAgree">
+          <input id="agreement" type="checkbox" />
+          <span>
+            <span data-i18n="agreePrefix">我已阅读并同意</span>
+            <a id="agreementLink" href="/assets/agreement.md" target="_blank" rel="noopener" data-i18n="agreement">《用户协议》</a>
+          </span>
+        </label>
+        <p id="bindError" class="wxError" role="alert"></p>
+        <button id="bindBtn" class="wxPrimary" type="button" data-i18n="bindSubmit">
+          绑定并登录
+        </button>
+      </section>
+
+      <section id="viewConfirm" class="wxView" hidden>
+        <p class="wxViewLead" data-i18n="confirmLead">
+          确认使用该微信账号登录电脑？
+        </p>
+        <p id="confirmPhone" class="wxPhone"></p>
+        <label class="wxAgree">
+          <input id="confirmAgreement" type="checkbox" />
+          <span>
+            <span data-i18n="agreePrefix">我已阅读并同意</span>
+            <a id="confirmAgreementLink" href="/assets/agreement.md" target="_blank" rel="noopener" data-i18n="agreement">《用户协议》</a>
+          </span>
+        </label>
+        <p id="confirmError" class="wxError" role="alert"></p>
+        <button id="confirmBtn" class="wxPrimary" type="button" data-i18n="confirmSubmit">
+          确认登录
+        </button>
+      </section>
+
+      <section id="viewSuccess" class="wxView" hidden>
+        <p class="wxSuccessIcon" aria-hidden="true">✓</p>
+        <p id="successText" class="wxViewLead" data-i18n="scanSuccess">
+          已确认，请回到电脑继续。
+        </p>
+        <a id="backLink" class="wxSecondary" href="/" data-i18n="back">返回</a>
+      </section>
+
+      <section id="viewError" class="wxView" hidden>
+        <p id="errorText" class="wxError" role="alert"></p>
+        <div class="wxActions">
+          <a id="errorBack" class="wxSecondary" href="/" data-i18n="back">返回</a>
+          <button id="retryBtn" class="wxPrimary" type="button" data-i18n="retry">
+            重试
+          </button>
+        </div>
+      </section>
+
+      <footer class="wxAuthFoot">TransWeb · WeChat Sign-in</footer>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var DICT = {
+        zh: {
+          title: "微信登录",
+          sub: "使用微信授权完成登录，首次登录需绑定手机号。",
+          loading: "正在处理微信授权…",
+          mockHint: "开发模式：点击下方按钮模拟微信授权。",
+          mockBtn: "模拟微信授权",
+          bindLead: "首次登录需绑定手机号。",
+          phoneLabel: "手机号",
+          phonePlaceholder: "请输入手机号",
+          codeLabel: "验证码",
+          codePlaceholder: "6 位验证码",
+          sendCode: "获取验证码",
+          sending: "发送中…",
+          resend: "{n}s 后重试",
+          mockCode: "开发模式验证码：123456",
+          agreePrefix: "我已阅读并同意",
+          agreement: "《用户协议》",
+          bindSubmit: "绑定并登录",
+          confirmLead: "确认使用该微信账号登录电脑？",
+          confirmSubmit: "确认登录",
+          scanSuccess: "已确认，请回到电脑继续。",
+          loginSuccess: "登录成功，正在返回…",
+          back: "返回",
+          retry: "重试",
+          missing: "登录参数不完整，请重新发起。",
+          notWechatScan: "请使用微信扫一扫打开此二维码。",
+          phoneInvalid: "请输入正确的手机号。",
+          codeInvalid: "请输入 6 位验证码。",
+          agreeRequired: "请先勾选同意《用户协议》。",
+          network: "网络异常，请稍后重试。",
+          generic: "登录失败，请稍后重试。",
+          scanExpired: "二维码已过期，请在电脑上刷新后重试。",
+          phoneBoundOther: "该手机号已绑定其他微信，请联系客服。",
+          wechatBoundOther: "该微信已绑定其他手机号，请联系客服。",
+          rateLimit: "请求过于频繁，请稍后再试。",
+          successReturn: "登录成功",
+        },
+        en: {
+          title: "Sign in with WeChat",
+          sub: "Authorize with WeChat to sign in. A phone number is required on first sign-in.",
+          loading: "Processing WeChat authorization…",
+          mockHint: "Development mode: tap below to simulate WeChat authorization.",
+          mockBtn: "Simulate WeChat authorization",
+          bindLead: "Bind a phone number for your first sign-in.",
+          phoneLabel: "Phone number",
+          phonePlaceholder: "Enter your phone number",
+          codeLabel: "Verification code",
+          codePlaceholder: "6-digit code",
+          sendCode: "Get code",
+          sending: "Sending…",
+          resend: "Retry in {n}s",
+          mockCode: "Development code: 123456",
+          agreePrefix: "I have read and agree to the",
+          agreement: " User Agreement",
+          bindSubmit: "Bind and sign in",
+          confirmLead: "Sign in on the computer with this WeChat account?",
+          confirmSubmit: "Confirm sign-in",
+          scanSuccess: "Confirmed. Please return to your computer.",
+          loginSuccess: "Signed in. Returning…",
+          back: "Back",
+          retry: "Retry",
+          missing: "Missing sign-in parameters. Please start again.",
+          notWechatScan: "Please scan this QR code with WeChat.",
+          phoneInvalid: "Enter a valid phone number.",
+          codeInvalid: "Enter the 6-digit code.",
+          agreeRequired: "Please agree to the User Agreement first.",
+          network: "Network error. Please try again later.",
+          generic: "Sign-in failed. Please try again.",
+          scanExpired: "The QR code expired. Refresh it on your computer and try again.",
+          phoneBoundOther: "This phone number is bound to another WeChat account. Please contact support.",
+          wechatBoundOther: "This WeChat account is bound to another phone number. Please contact support.",
+          rateLimit: "Too many requests. Please try again later.",
+          successReturn: "Signed in",
+        },
+      };
+
+      function detectLang() {
+        var q = "";
+        try {
+          q = new URLSearchParams(location.search).get("lang") || "";
+        } catch (e) { }
+        if (q === "en" || q === "zh") return q;
+        try {
+          var saved = localStorage.getItem("appLang");
+          if (saved === "en" || saved === "zh") return saved;
+        } catch (e) { }
+        var nl = String(navigator.language || "").toLowerCase();
+        return nl.indexOf("en") === 0 ? "en" : "zh";
+      }
+
+      var lang = detectLang();
+      var dict = DICT[lang] || DICT.zh;
+      var isWechat = /micromessenger/i.test(navigator.userAgent || "");
+      var isMock = false;
+      var pending = null;
+
+      function t(key, vars) {
+        var str = dict[key] !== undefined ? dict[key] : (DICT.zh[key] || key);
+        if (vars) {
+          Object.keys(vars).forEach(function (k) {
+            str = str.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
+          });
+        }
+        return str;
+      }
+
+      function $(id) {
+        return document.getElementById(id);
+      }
+
+      function applyI18n() {
+        document.documentElement.lang = lang;
+        document.title = t("title") + " · TransWeb";
+        var nodes = document.querySelectorAll("[data-i18n]");
+        for (var i = 0; i < nodes.length; i++) {
+          var key = nodes[i].getAttribute("data-i18n");
+          if (dict[key] !== undefined) nodes[i].textContent = dict[key];
+        }
+        var ph = document.querySelectorAll("[data-i18n-placeholder]");
+        for (var j = 0; j < ph.length; j++) {
+          var pk = ph[j].getAttribute("data-i18n-placeholder");
+          if (dict[pk] !== undefined) ph[j].setAttribute("placeholder", dict[pk]);
+        }
+        var agreementPath =
+          lang === "en" ? "/assets/agreement_en.md" : "/assets/agreement.md";
+        ["agreementLink", "confirmAgreementLink"].forEach(function (id) {
+          var el = $(id);
+          if (el) el.setAttribute("href", agreementPath);
+        });
+      }
+
+      function show(id) {
+        var views = [
+          "viewLoading",
+          "viewMock",
+          "viewBind",
+          "viewConfirm",
+          "viewSuccess",
+          "viewError",
+        ];
+        views.forEach(function (v) {
+          var el = $(v);
+          if (el) el.hidden = v !== id;
+        });
+      }
+
+      function showLoading() {
+        show("viewLoading");
+      }
+
+      function showError(message, canRetry) {
+        $("errorText").textContent = message || t("generic");
+        $("retryBtn").hidden = !canRetry;
+        var back = safeReturnUrl();
+        $("errorBack").setAttribute("href", back || "/");
+        show("viewError");
+      }
+
+      function showSuccess(message) {
+        $("successText").textContent = message || t("scanSuccess");
+        var back = safeReturnUrl();
+        var link = $("backLink");
+        if (back) {
+          link.setAttribute("href", back);
+          link.textContent = t("back");
+          link.hidden = false;
+        } else {
+          link.hidden = true;
+        }
+        show("viewSuccess");
+      }
+
+      function safeReturnUrl() {
+        var raw = "";
+        try {
+          raw = sessionStorage.getItem("wxLoginReturnUrl") || "";
+        } catch (e) { }
+        if (!raw) return "";
+        try {
+          var u = new URL(raw, location.origin);
+          if (u.origin !== location.origin) return "";
+          return u.toString();
+        } catch (e) {
+          return "";
+        }
+      }
+
+      function normalizePhone(raw) {
+        var s = String(raw || "")
+          .replace(/[\s\-()]/g, "")
+          .trim();
+        if (s.indexOf("+86") === 0) s = s.slice(3);
+        else if (s.indexOf("86") === 0 && s.length > 11) s = s.slice(2);
+        return /^1[3-9]\d{9}$/.test(s) ? s : "";
+      }
+
+      function api(path, body) {
+        return fetch(path, {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body || {}),
+        }).then(function (res) {
+          return res.text().then(function (text) {
+            var d = null;
+            try {
+              d = text ? JSON.parse(text) : null;
+            } catch (e) {
+              d = null;
+            }
+            if (!res.ok || !d) {
+              var err = new Error("HTTP " + res.status);
+              err.payload = d;
+              throw err;
+            }
+            return d;
+          });
+        });
+      }
+
+      function errorMessage(d) {
+        var code = d && (d.code || (d.data && d.data.code));
+        var map = {
+          WX_DISABLED: t("generic"),
+          WX_STATE_INVALID: t("scanExpired"),
+          WX_STATE_EXPIRED: t("scanExpired"),
+          WX_STATE_USED: t("scanExpired"),
+          WX_CODE_INVALID: t("scanExpired"),
+          WX_QR_EXPIRED: t("scanExpired"),
+          WX_QR_CANCELLED: t("scanExpired"),
+          WX_QR_ALREADY_DONE: t("scanExpired"),
+          WX_TOKEN_INVALID: t("scanExpired"),
+          WX_PHONE_INVALID: t("phoneInvalid"),
+          WX_PHONE_MISMATCH: t("codeInvalid"),
+          WX_SMS_INVALID: t("codeInvalid"),
+          WX_SMS_EXPIRED: t("codeInvalid"),
+          WX_SMS_ATTEMPTS: t("rateLimit"),
+          WX_SMS_TOO_FREQUENT: t("rateLimit"),
+          WX_SMS_LIMIT: t("rateLimit"),
+          WX_RATE_LIMIT: t("rateLimit"),
+          WX_PHONE_BOUND_OTHER: t("phoneBoundOther"),
+          WX_WECHAT_BOUND_OTHER: t("wechatBoundOther"),
+          WX_AGREEMENT_REQUIRED: t("agreeRequired"),
+        };
+        return (
+          map[code] ||
+          (d && (d.message || d.msg)) ||
+          t("generic")
+        );
+      }
+
+      function finishMobile(login, returnUrl) {
+        if (!login || !login.token) {
+          showError(t("generic"), false);
+          return;
+        }
+        try {
+          localStorage.setItem("transweb-token", login.token);
+          localStorage.setItem("logined", "true");
+          if (login.folderName) {
+            localStorage.setItem("folderName", login.folderName);
+          }
+          if (login.account) {
+            localStorage.setItem("account", login.account);
+          }
+          localStorage.setItem("userName", login.name || "");
+          localStorage.setItem("userInfo", JSON.stringify(login));
+          localStorage.setItem("wxAgreementVersion", "1");
+        } catch (e) { }
+        try {
+          sessionStorage.removeItem("wxLoginReturnUrl");
+        } catch (e) { }
+
+        var target = returnUrl || safeReturnUrl();
+        if (target) {
+          try {
+            var u = new URL(target, location.origin);
+            if (u.origin === location.origin) {
+              showSuccess(t("loginSuccess"));
+              location.replace(u.toString());
+              return;
+            }
+          } catch (e) { }
+        }
+        showSuccess(t("successReturn"));
+      }
+
+      function startCountdown(seconds) {
+        var btn = $("sendCodeBtn");
+        var n = Number(seconds) || 60;
+        btn.disabled = true;
+        btn.textContent = t("resend", { n: n });
+        var timer = setInterval(function () {
+          n -= 1;
+          if (n <= 0) {
+            clearInterval(timer);
+            btn.disabled = false;
+            btn.textContent = t("sendCode");
+            return;
+          }
+          btn.textContent = t("resend", { n: n });
+        }, 1000);
+      }
+
+      function showBind(data) {
+        pending = {
+          bindToken: data.bindToken,
+          returnUrl: data.returnUrl || safeReturnUrl(),
+          kind: data.kind,
+          sid: data.sid || "",
+        };
+        var savedAgree = false;
+        try {
+          savedAgree = localStorage.getItem("wxAgreementVersion") === "1";
+        } catch (e) { }
+        $("agreement").checked = savedAgree;
+        $("mockCodeHint").hidden = !isMock;
+        $("bindError").textContent = "";
+        $("phoneInput").value = "";
+        $("codeInput").value = "";
+        show("viewBind");
+        setTimeout(function () {
+          $("phoneInput").focus();
+        }, 60);
+      }
+
+      function showConfirm(data) {
+        pending = {
+          sid: data.sid,
+          confirmToken: data.confirmToken,
+        };
+        var savedAgree = false;
+        try {
+          savedAgree = localStorage.getItem("wxAgreementVersion") === "1";
+        } catch (e) { }
+        $("confirmAgreement").checked = savedAgree;
+        $("confirmPhone").textContent =
+          (data.profile && data.profile.phoneMasked) || "";
+        $("confirmError").textContent = "";
+        show("viewConfirm");
+      }
+
+      function handleLoginResult(d) {
+        if (!d || d.ret !== 0 || !d.data) {
+          showError(errorMessage(d), false);
+          return;
+        }
+        var data = d.data;
+        if (data.needPhone) {
+          showBind(data);
+          return;
+        }
+        if (data.needConfirm) {
+          showConfirm(data);
+          return;
+        }
+        if (data.login) {
+          finishMobile(data.login, data.returnUrl);
+          return;
+        }
+        showError(t("generic"), false);
+      }
+
+      function doLogin(state) {
+        showLoading();
+        api("/wxLogin/wxLogin", {
+          code: code,
+          state: state,
+          mock: isMock ? 1 : 0,
+        })
+          .then(handleLoginResult)
+          .catch(function () {
+            showError(t("network"), true);
+          });
+      }
+
+      var params = new URLSearchParams(location.search);
+      var code = params.get("code") || "";
+      var state = params.get("state") || "";
+      var sid = params.get("s") || "";
+      isMock = params.get("mock") === "1";
+
+      if (sid) {
+        try {
+          sessionStorage.setItem("wxScanSid", sid);
+        } catch (e) { }
+      }
+
+      applyI18n();
+
+      if (isMock && state) {
+        show("viewMock");
+        $("mockBtn").addEventListener("click", function () {
+          doLogin(state);
+        });
+      } else if (code && state) {
+        doLogin(state);
+      } else if (sid) {
+        if (!isWechat && !isMock) {
+          showError(t("notWechatScan"), false);
+        } else {
+          showLoading();
+          api("/wxLogin/wxAuthUrl", { kind: "scan", sid: sid })
+            .then(function (d) {
+              if (d && d.ret === 0 && d.data && d.data.authUrl) {
+                location.replace(d.data.authUrl);
+                return;
+              }
+              showError(errorMessage(d), true);
+            })
+            .catch(function () {
+              showError(t("network"), true);
+            });
+        }
+      } else {
+        showError(t("missing"), false);
+      }
+
+      $("sendCodeBtn").addEventListener("click", function () {
+        if (!pending || !pending.bindToken) return;
+        var phone = normalizePhone($("phoneInput").value);
+        if (!phone) {
+          $("bindError").textContent = t("phoneInvalid");
+          return;
+        }
+        var btn = $("sendCodeBtn");
+        btn.disabled = true;
+        btn.textContent = t("sending");
+        $("bindError").textContent = "";
+        api("/wxLogin/wxBindSms", {
+          bindToken: pending.bindToken,
+          phone: phone,
+        })
+          .then(function (d) {
+            if (d && d.ret === 0 && d.data) {
+              startCountdown(d.data.cooldown || 60);
+              $("mockCodeHint").hidden = !(isMock || d.data.mock);
+              return;
+            }
+            btn.disabled = false;
+            btn.textContent = t("sendCode");
+            $("bindError").textContent = errorMessage(d);
+          })
+          .catch(function () {
+            btn.disabled = false;
+            btn.textContent = t("sendCode");
+            $("bindError").textContent = t("network");
+          });
+      });
+
+      $("bindBtn").addEventListener("click", function () {
+        if (!pending || !pending.bindToken) return;
+        var phone = normalizePhone($("phoneInput").value);
+        var codeValue = String($("codeInput").value || "").trim();
+        if (!phone) {
+          $("bindError").textContent = t("phoneInvalid");
+          return;
+        }
+        if (!/^\d{6}$/.test(codeValue)) {
+          $("bindError").textContent = t("codeInvalid");
+          return;
+        }
+        if (!$("agreement").checked) {
+          $("bindError").textContent = t("agreeRequired");
+          return;
+        }
+        var btn = $("bindBtn");
+        btn.disabled = true;
+        btn.textContent = t("loading");
+        $("bindError").textContent = "";
+        api("/wxLogin/wxBindPhone", {
+          bindToken: pending.bindToken,
+          phone: phone,
+          code: codeValue,
+          agreed: true,
+        })
+          .then(function (d) {
+            btn.disabled = false;
+            btn.textContent = t("bindSubmit");
+            if (!d || d.ret !== 0 || !d.data) {
+              $("bindError").textContent = errorMessage(d);
+              return;
+            }
+            try {
+              localStorage.setItem("wxAgreementVersion", "1");
+            } catch (e) { }
+            if (d.data.login) {
+              finishMobile(d.data.login, d.data.returnUrl || pending.returnUrl);
+              return;
+            }
+            if (d.data.approved) {
+              showSuccess(t("scanSuccess"));
+              return;
+            }
+            showError(t("generic"), false);
+          })
+          .catch(function () {
+            btn.disabled = false;
+            btn.textContent = t("bindSubmit");
+            $("bindError").textContent = t("network");
+          });
+      });
+
+      $("confirmBtn").addEventListener("click", function () {
+        if (!pending || !pending.confirmToken) return;
+        if (!$("confirmAgreement").checked) {
+          $("confirmError").textContent = t("agreeRequired");
+          return;
+        }
+        var btn = $("confirmBtn");
+        btn.disabled = true;
+        btn.textContent = t("loading");
+        $("confirmError").textContent = "";
+        api("/wxLogin/wxScanApprove", {
+          sid: pending.sid,
+          confirmToken: pending.confirmToken,
+          agreed: true,
+        })
+          .then(function (d) {
+            btn.disabled = false;
+            btn.textContent = t("confirmSubmit");
+            if (d && d.ret === 0) {
+              try {
+                localStorage.setItem("wxAgreementVersion", "1");
+              } catch (e) { }
+              showSuccess(t("scanSuccess"));
+              return;
+            }
+            $("confirmError").textContent = errorMessage(d);
+          })
+          .catch(function () {
+            btn.disabled = false;
+            btn.textContent = t("confirmSubmit");
+            $("confirmError").textContent = t("network");
+          });
+      });
+
+      $("retryBtn").addEventListener("click", function () {
+        var scanSid = "";
+        try {
+          scanSid = sessionStorage.getItem("wxScanSid") || "";
+        } catch (e) { }
+        if (scanSid) {
+          location.href =
+            location.origin +
+            "/wxAuth.html?s=" +
+            encodeURIComponent(scanSid) +
+            (isMock ? "&mock=1" : "");
+          return;
+        }
+        var back = safeReturnUrl();
+        if (back) location.replace(back);
+        else location.href = location.origin + "/";
+      });
+    })();
+  </script>
+</body>
+</html>

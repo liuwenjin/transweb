@@ -1,0 +1,822 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://transweb.cn/contracts/app-assistant/v1/domain.schema.json",
+  "title": "TransWeb 应用助手 v1 领域对象",
+  "description": "Tool、ToolVersion、Work、WorkRevision、Run、Operation 的规范形状。跨对象的不可变、指针和归属约束见 docs/app-assistant/README.md。",
+  "oneOf": [
+    {
+      "$ref": "#/definitions/Tool"
+    },
+    {
+      "$ref": "#/definitions/ToolVersion"
+    },
+    {
+      "$ref": "#/definitions/Work"
+    },
+    {
+      "$ref": "#/definitions/WorkRevision"
+    },
+    {
+      "$ref": "#/definitions/Run"
+    },
+    {
+      "$ref": "#/definitions/Operation"
+    }
+  ],
+  "definitions": {
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "nullableId": {
+      "anyOf": [
+        {
+          "$ref": "#/definitions/id"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "dateTime": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[a-f0-9]{64}$"
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "user",
+            "ai_skill",
+            "system"
+          ]
+        },
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        }
+      }
+    },
+    "visibility": {
+      "enum": [
+        "private",
+        "unlisted",
+        "public"
+      ]
+    },
+    "lifecycle": {
+      "enum": [
+        "active",
+        "archived"
+      ]
+    },
+    "outputKind": {
+      "enum": [
+        "text",
+        "html",
+        "web_page",
+        "image",
+        "slides",
+        "audio",
+        "video",
+        "file",
+        "json",
+        "mixed"
+      ]
+    },
+    "toolManifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "whenToUse",
+        "inputSchema",
+        "output",
+        "examples"
+      ],
+      "properties": {
+        "whenToUse": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "whenNotToUse": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          }
+        },
+        "inputSchema": {
+          "type": "object",
+          "required": [
+            "type",
+            "properties"
+          ],
+          "properties": {
+            "type": {
+              "const": "object"
+            },
+            "properties": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object"
+              }
+            },
+            "required": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": true
+        },
+        "output": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "description"
+          ],
+          "properties": {
+            "kind": {
+              "$ref": "#/definitions/outputKind"
+            },
+            "description": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 600
+            }
+          }
+        },
+        "examples": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "input"
+            ],
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "input": {
+                "type": "object"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              }
+            }
+          }
+        }
+      }
+    },
+    "validationReport": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "checks"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "pending",
+            "passed",
+            "failed",
+            "not_run"
+          ]
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "name",
+              "status"
+            ],
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 160
+              },
+              "status": {
+                "enum": [
+                  "passed",
+                  "failed",
+                  "skipped"
+                ]
+              },
+              "message": {
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        }
+      }
+    },
+    "ToolVersionSummary": {
+      "type": "object",
+      "required": [
+        "id",
+        "toolId",
+        "versionNumber",
+        "parentVersionId",
+        "manifest",
+        "validation",
+        "contentHash",
+        "createdAt",
+        "createdBy"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "toolId": {
+          "$ref": "#/definitions/id"
+        },
+        "versionNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parentVersionId": {
+          "$ref": "#/definitions/nullableId"
+        },
+        "changeSummary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "manifest": {
+          "$ref": "#/definitions/toolManifest"
+        },
+        "validation": {
+          "$ref": "#/definitions/validationReport"
+        },
+        "contentHash": {
+          "$ref": "#/definitions/sha256"
+        },
+        "createdAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "createdBy": {
+          "$ref": "#/definitions/actor"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolVersion": {
+      "type": "object",
+      "required": [
+        "id",
+        "toolId",
+        "versionNumber",
+        "parentVersionId",
+        "manifest",
+        "validation",
+        "contentHash",
+        "createdAt",
+        "createdBy",
+        "implementation"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "toolId": {
+          "$ref": "#/definitions/id"
+        },
+        "versionNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parentVersionId": {
+          "$ref": "#/definitions/nullableId"
+        },
+        "changeSummary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "manifest": {
+          "$ref": "#/definitions/toolManifest"
+        },
+        "validation": {
+          "$ref": "#/definitions/validationReport"
+        },
+        "contentHash": {
+          "$ref": "#/definitions/sha256"
+        },
+        "createdAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "createdBy": {
+          "$ref": "#/definitions/actor"
+        },
+        "implementation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "runtime",
+            "prompt",
+            "componentCode",
+            "dependencies"
+          ],
+          "properties": {
+            "runtime": {
+              "const": "transweb-web-app"
+            },
+            "prompt": {
+              "type": "string"
+            },
+            "componentCode": {
+              "type": "string"
+            },
+            "dependencies": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string"
+              }
+            }
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Tool": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "summary",
+        "tags",
+        "lifecycle",
+        "visibility",
+        "draftVersionId",
+        "publishedVersionId",
+        "latestVersionNumber",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "ownerId": {
+          "$ref": "#/definitions/id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "summary": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "lifecycle": {
+          "$ref": "#/definitions/lifecycle"
+        },
+        "visibility": {
+          "$ref": "#/definitions/visibility"
+        },
+        "draftVersionId": {
+          "$ref": "#/definitions/nullableId"
+        },
+        "publishedVersionId": {
+          "$ref": "#/definitions/nullableId"
+        },
+        "latestVersionNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "updatedAt": {
+          "$ref": "#/definitions/dateTime"
+        }
+      }
+    },
+    "Work": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "ownerId",
+        "title",
+        "outputKind",
+        "mediaType",
+        "source",
+        "lifecycle",
+        "visibility",
+        "currentRevisionId",
+        "revisionCount",
+        "tags",
+        "createdAt",
+        "updatedAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "ownerId": {
+          "$ref": "#/definitions/id"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "outputKind": {
+          "$ref": "#/definitions/outputKind"
+        },
+        "mediaType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "toolId": {
+              "$ref": "#/definitions/id"
+            },
+            "toolVersionId": {
+              "$ref": "#/definitions/id"
+            },
+            "runId": {
+              "$ref": "#/definitions/id"
+            }
+          }
+        },
+        "lifecycle": {
+          "$ref": "#/definitions/lifecycle"
+        },
+        "visibility": {
+          "$ref": "#/definitions/visibility"
+        },
+        "currentRevisionId": {
+          "$ref": "#/definitions/id"
+        },
+        "revisionCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "tags": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 30,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        },
+        "createdAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "updatedAt": {
+          "$ref": "#/definitions/dateTime"
+        }
+      }
+    },
+    "WorkRevision": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "workId",
+        "revisionNumber",
+        "parentRevisionId",
+        "origin",
+        "content",
+        "source",
+        "contentHash",
+        "createdAt",
+        "createdBy"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "workId": {
+          "$ref": "#/definitions/id"
+        },
+        "revisionNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parentRevisionId": {
+          "$ref": "#/definitions/nullableId"
+        },
+        "origin": {
+          "enum": [
+            "generated",
+            "edited",
+            "restored",
+            "imported",
+            "forked"
+          ]
+        },
+        "content": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mediaType"
+          ],
+          "properties": {
+            "mediaType": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 160
+            },
+            "text": {
+              "type": "string"
+            },
+            "assetUri": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2048
+            },
+            "byteLength": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "oneOf": [
+            {
+              "required": [
+                "text"
+              ]
+            },
+            {
+              "required": [
+                "assetUri"
+              ]
+            }
+          ]
+        },
+        "input": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "toolVersionId": {
+              "$ref": "#/definitions/id"
+            },
+            "runId": {
+              "$ref": "#/definitions/id"
+            },
+            "restoredFromRevisionId": {
+              "$ref": "#/definitions/id"
+            }
+          }
+        },
+        "changeSummary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "contentHash": {
+          "$ref": "#/definitions/sha256"
+        },
+        "createdAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "createdBy": {
+          "$ref": "#/definitions/actor"
+        }
+      }
+    },
+    "Run": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "toolId",
+        "toolVersionId",
+        "input",
+        "status",
+        "workId",
+        "workRevisionId",
+        "sourceInterface",
+        "actor",
+        "cost",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "toolId": {
+          "$ref": "#/definitions/id"
+        },
+        "toolVersionId": {
+          "$ref": "#/definitions/id"
+        },
+        "input": {
+          "type": "object"
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "workId": {
+          "$ref": "#/definitions/nullableId"
+        },
+        "workRevisionId": {
+          "$ref": "#/definitions/nullableId"
+        },
+        "error": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sourceInterface": {
+          "enum": [
+            "web",
+            "ai_skill",
+            "api",
+            "system"
+          ]
+        },
+        "actor": {
+          "$ref": "#/definitions/actor"
+        },
+        "cost": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "points"
+          ],
+          "properties": {
+            "points": {
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "createdAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "completedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/dateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "Operation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "action",
+        "status",
+        "createdAt"
+      ],
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/id"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "enum": [
+            "queued",
+            "running",
+            "succeeded",
+            "failed",
+            "cancelled"
+          ]
+        },
+        "result": {},
+        "error": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "code",
+                "message"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "message": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "updatedAt": {
+          "$ref": "#/definitions/dateTime"
+        },
+        "completedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/dateTime"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

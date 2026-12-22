@@ -105,8 +105,9 @@
         id="treeItemEditorContainer"
         ref="treeItemEditorContainer"
       >
-        <div class="spinner-border text-primary" role="status">
-          <span class="sr-only">Loading...</span>
+        <div class="tw-app-loading" role="status" aria-live="polite">
+          <span class="tw-app-loading__ring" aria-hidden="true"></span>
+          <span>{{ lang === "en" ? "Loading app…" : "正在加载应用…" }}</span>
         </div>
       </div>
     </div>
@@ -178,8 +179,9 @@ export default {
         className: "ElementVueItem",
         cardName: "agentContainerCard",
       },
-      loadingTips: `<div class="spinner-border text-primary" role="status">
-          <span class="sr-only">Loading...</span>
+      loadingTips: `<div class="tw-app-loading" role="status" aria-live="polite">
+          <span class="tw-app-loading__ring" aria-hidden="true"></span>
+          <span>正在加载应用…</span>
         </div>`,
       defaultImage: "",
       isVisible: false,
@@ -2169,6 +2171,27 @@ export default {
         },
         {
           label: this.$t("historyRecord"),
+          prefetch: function () {
+            try {
+              webCpu.getDocumentApp(
+                webCpu.appConfig.aigcHistory,
+                null,
+                undefined,
+                { cache: true, ttl: 60000 }
+              );
+            } catch (e) {
+              console.warn("history app prefetch failed:", e);
+            }
+            try {
+              let prefetchId = (_self.shareInfo && _self.shareInfo.id) || "";
+              if (!prefetchId && webCpu.currentVueItem && webCpu.currentVueItem.query) {
+                prefetchId = webCpu.currentVueItem.query.documentId || "";
+              }
+              aigcInterface.prefetchHistoryList(prefetchId);
+            } catch (e) {
+              console.warn("history list prefetch failed:", e);
+            }
+          },
           action: function (d, callback) {
             let id = "";
             if (webCpu.currentVueItem && webCpu.currentVueItem.query) {
@@ -2190,6 +2213,8 @@ export default {
               {
                 title: this.$t("historyRecord"),
                 callback: callback,
+                cache: true,
+                cacheTtl: 60000,
               },
               {
                 width: "100%",
@@ -2224,6 +2249,25 @@ export default {
             },
             {
               label: this.$t("historyRecord"),
+              prefetch: function () {
+                try {
+                  webCpu.getDocumentApp(
+                    webCpu.appConfig.aigcHistory,
+                    null,
+                    undefined,
+                    { cache: true, ttl: 60000 }
+                  );
+                } catch (e) {
+                  console.warn("history app prefetch failed:", e);
+                }
+                try {
+                  aigcInterface.prefetchHistoryList(
+                    (_self.shareInfo && _self.shareInfo.id) || ""
+                  );
+                } catch (e) {
+                  console.warn("history list prefetch failed:", e);
+                }
+              },
             },
             {
               label: this.$t("personalInfo"),
@@ -2262,6 +2306,8 @@ export default {
               callback: () => {
                 d.loading = false;
               },
+              cache: true,
+              cacheTtl: 60000,
             },
             {
               width: "100%",
@@ -2525,7 +2571,7 @@ export default {
             this.shareInfo.link += "&fromAccount=" + localStorage.folderName;
           }
           this.updateDocumentMata();
-          localStorage.setItem(
+          sessionStorage.setItem(
             "currentDocumentMeta",
             JSON.stringify(this.documentMeta)
           );
@@ -2611,11 +2657,11 @@ export default {
         apiName: "",
       };
 
-      let title = data.title || meta.title || content.title || "";
+      let title = content.title || data.title || meta.title ||  "";
       let introduce =
-        data.introduce || meta.introduce || content.introduce || "";
-      let icon = data.icon || meta.icon || content.icon || "#";
-      let name = content.name || meta.name || content.title;
+        content.introduce || data.introduce || meta.introduce || "";
+      let icon = content.icon ||  data.icon || meta.icon || "#";
+      let name = content.title || content.name || meta.name ;
 
       let code = content.code;
       if (code) {
@@ -3937,7 +3983,15 @@ export default {
           }
         );
       };
-      webCpu.updateView(elem, app);
+      webCpu.updateView(elem, app, function () {
+        // 没有文档内容时展示输入页；输入页挂载后隐藏首屏加载动画。
+        if (
+          window.__twBootLoader &&
+          typeof window.__twBootLoader.dismiss === "function"
+        ) {
+          window.__twBootLoader.dismiss();
+        }
+      });
     },
     handleClickBack() {
       window.parent.postMessage(
@@ -4414,9 +4468,43 @@ a:hover {
   border-left: solid 2px var(--el-color-primary-light-3);
 }
 
-.spinner-border {
-  vertical-align: middle;
-  margin-top: 60px;
+.tw-app-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  height: 100%;
+  min-height: 180px;
+  padding: 24px;
+  color: #6f6f6a;
+  font-size: 13px;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.tw-app-loading__ring {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid #ded7c7;
+  border-top-color: #c33a1e;
+  animation: tw-app-loading-spin 0.85s linear infinite;
+}
+
+@keyframes tw-app-loading-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tw-app-loading__ring {
+    animation: none;
+    border-color: #c33a1e;
+    opacity: 0.7;
+  }
 }
 
 .optionButtonArea .el-radio-button {

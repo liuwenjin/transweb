@@ -77,7 +77,7 @@ export default {
   data: function () {
     return {
       agent: "",
-      placeholder: "请输入 agent ID",
+      placeholder: "请输入 Skill ID",
       loading: false,
       currentData: {},
       points: 0,
@@ -237,24 +237,24 @@ export default {
   color: #fafafc;
 }
 
-.pptAppContent :deep(.el-input__wrapper),
-.pptAppContent :deep(.el-textarea__inner) {
+.pptAppContent .el-input__wrapper,
+.pptAppContent .el-textarea__inner {
   border-radius: 4px;
   box-shadow: 0 0 0 1px #e7e7eb;
   transition: box-shadow 0.3s ease;
 }
 
-.pptAppContent :deep(.el-input__wrapper:hover),
-.pptAppContent :deep(.el-textarea__inner:hover) {
+.pptAppContent .el-input__wrapper:hover,
+.pptAppContent .el-textarea__inner:hover {
   box-shadow: 0 0 0 1px #c9c9cf;
 }
 
-.pptAppContent :deep(.el-input__wrapper.is-focus),
-.pptAppContent :deep(.el-textarea__inner:focus) {
+.pptAppContent .el-input__wrapper.is-focus,
+.pptAppContent .el-textarea__inner:focus {
   box-shadow: 0 0 0 1px #1a1a1e;
 }
 
-.pptAppContent :deep(.el-button--primary) {
+.pptAppContent .el-button--primary {
   background: #1a1a1e;
   border-color: #1a1a1e;
   border-radius: 3px;
@@ -262,12 +262,12 @@ export default {
   transition: box-shadow 0.3s ease, transform 0.2s ease;
 }
 
-.pptAppContent :deep(.el-button--primary:hover) {
+.pptAppContent .el-button--primary:hover {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);
   transform: translateY(-1px);
 }
 
-.pptAppContent :deep(.el-button--primary:active) {
+.pptAppContent .el-button--primary:active {
   transform: translateY(0);
 }
 </style>

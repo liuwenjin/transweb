@@ -3,11 +3,11 @@ let ConfigObject = require("../custom/ConfigObject.js");
 const { configFile } = require("../custom/configFile.js");
 let mmh3 = require("murmurhash3js");
 let path = require("path");
+let ObjectId = require("mongodb").ObjectId;
 let Adapter = require("../custom/Adapter.js");
 let ModelRate = require("../custom/ModelRate.js");
 let t = path.resolve(__dirname, ".");
 let tPath = t + "/config/" + "interface.js";
-let loginedPath = configFile("logined.js");
 let cPath = configFile("common.js");
 let commonData = new ConfigObject(cPath).data;
 let interface = new ConfigObject(tPath);
@@ -207,56 +207,88 @@ const Billing = {
       return false;
     }
   },
-  // 将 token 数换算为应扣积分（cost），与 _aiRequestConfirm 中 tokenCount 的计算逻辑保持一致
-  tokensToCost: (promptTokens, completionTokens, tQuery, folderName) => {
-    const model = ((tQuery && tQuery.model) || "api").toLocaleLowerCase();
-    let exRate =
-      ModelRate.getTokenRateMap()[model] || commonData.exchangeRate || 1;
+  /**
+   * token 费率解析：usage.tokenRateMap → ModelRate → exchangeRate；
+   * custom 接口改用文档里填写的输入 / 输出单价（元 / 百万 token）。
+   */
+  resolveTokenRate: (tQuery, usage) => {
+    const model = String((tQuery && tQuery.model) || "api").toLocaleLowerCase();
+    const override = (usage && usage.tokenRateMap) || {};
+    let rate =
+      override[model] ||
+      ModelRate.getTokenRateMap()[model] ||
+      commonData.exchangeRate ||
+      1;
 
-    if (typeof exRate === "number") {
-      exRate = {
-        input: exRate,
-        output: exRate,
-      };
+    if (typeof rate === "number") {
+      rate = { input: rate, output: rate };
+    } else {
+      rate = Object.assign({}, rate);
     }
 
     if (tQuery && tQuery.apiName === "custom") {
-      exRate.input = (tQuery.inputPrice || 0) / 1000000 || 0.1;
-      exRate.output = (tQuery.outputPrice || 0) / 1000000 || 0.4;
+      rate.input = (tQuery.inputPrice || 0) / 1000000 || 0.1;
+      rate.output = (tQuery.outputPrice || 0) / 1000000 || 0.4;
     } else {
-      exRate.input = exRate.input || 1;
-      exRate.output = exRate.output || 1;
+      rate.input = rate.input || 1;
+      rate.output = rate.output || 1;
     }
+    return rate;
+  },
 
-    let tokenCount = Math.floor(
-      (promptTokens || 0) * exRate.input +
-        (completionTokens || 0) * exRate.output
+  /**
+   * token → 积分（与最初 tokenCount 的口径一致）：
+   *   基础积分 = prompt × input 费率 + completion × output 费率，不足 minCost 按 minCost；
+   *   再乘平台折扣，最后叠加毛利（文档定向费率 → apiName 费率 → 全局 marginRate）；
+   *   custom 自有文档自用时固定 100 点毛利。
+   * 返回明细，供响应里的 usage 与结算共用，避免两处各算一套。
+   */
+  priceForTokens: (usage, tQuery, folderName) => {
+    usage = usage || {};
+    tQuery = tQuery || {};
+
+    const promptTokens =
+      usage.prompt_tokens === undefined ? 100 : Number(usage.prompt_tokens) || 0;
+    const completionTokens =
+      usage.completion_tokens === undefined
+        ? 100
+        : Number(usage.completion_tokens) || 0;
+    const tokenRate = Billing.resolveTokenRate(tQuery, usage);
+
+    let points = Math.floor(
+      promptTokens * tokenRate.input + completionTokens * tokenRate.output
+    );
+    const minCost = Number(commonData.minCost);
+    points = Math.floor(
+      Math.max(isFinite(minCost) ? minCost : 10, points) *
+        (commonData.discount || 1)
     );
 
-    tokenCount =
-      Math.max(commonData.minCost, tokenCount) * (commonData.discount || 1);
-    tokenCount = Math.floor(tokenCount);
+    const documentId = tQuery.documentId || "";
+    const apiName = tQuery.apiName || "";
+    const root = tQuery.rootAccount || tQuery.agentId || "1714628260";
 
-    const apiName = tQuery && tQuery.apiName;
-    const documentId = tQuery && tQuery.documentId;
-    const root =
-      (tQuery && (tQuery.rootAccount || tQuery.agentId)) || "1714628260";
-
-    let tRate = undefined;
-    if (documentId) {
-      tRate = commonData.marginMap[documentId];
+    const marginMap = commonData.marginMap || {};
+    const taxRateMap = commonData.taxRateMap || {};
+    let taxRate = documentId ? marginMap[documentId] : undefined;
+    if (taxRate === undefined || taxRate === null) {
+      taxRate = taxRateMap[apiName];
+    }
+    if (taxRate === undefined || taxRate === null) {
+      taxRate = commonData.marginRate;
+    }
+    if (taxRate === undefined || taxRate === null) {
+      taxRate = 0.1;
+    }
+    if (
+      tQuery.taxRate !== undefined &&
+      tQuery.taxRate !== null &&
+      tQuery.taxRate !== ""
+    ) {
+      taxRate = Number(tQuery.taxRate);
     }
 
-    let taxRate =
-      tRate !== undefined
-        ? tRate
-        : commonData.taxRateMap[apiName] || commonData.marginRate || 0;
-
-    if (tQuery && tQuery.taxRate) {
-      taxRate = tQuery.taxRate;
-    }
-
-    let margin = tokenCount * taxRate;
+    let margin = Math.floor(points * taxRate);
     if (
       apiName === "custom" &&
       ((!documentId && !root) || root === String(folderName))
@@ -264,88 +296,239 @@ const Billing = {
       margin = 100;
     }
 
-    tokenCount += margin;
-    tokenCount = Math.floor(tokenCount);
-
-    return tokenCount;
-  },
-  recordUsage: async (data, params, status, db) => {
-    /* 写入数据库记录 */
-    let rateMap = ModelRate.getTokenRateMap()[params.model] || {
-      input: 0.1,
-      output: 0.1,
+    return {
+      promptTokens: promptTokens,
+      completionTokens: completionTokens,
+      tokenRate: tokenRate,
+      points: points,
+      margin: margin,
+      taxRate: Number(taxRate) || 0,
+      total: Math.floor(points + margin),
+      model: String(tQuery.model || "api").toLocaleLowerCase(),
+      apiName: apiName,
     };
-    let pointCost = Math.floor(
-      data.prompt_tokens * (rateMap.input || 0.1) +
-      data.completion_tokens * (rateMap.output || 0.1)
+  },
+
+  /**
+   * 兼容旧调用：只要总积分（aiStreamRequest 的动态余额检查用）。
+   */
+  tokensToCost: (promptTokens, completionTokens, tQuery, folderName) => {
+    return Billing.priceForTokens(
+      {
+        prompt_tokens: promptTokens,
+        completion_tokens: completionTokens,
+      },
+      tQuery,
+      folderName
+    ).total;
+  },
+
+  /**
+   * 提成比例：params 显式 → common.commissionRate → default*Rate → 兜底。
+   * 网关 / 流式 / 工具三条链路共用，避免同一笔消费在不同接口分成不同。
+   */
+  commissionRates: (params) => {
+    params = params || {};
+    const cfg = commonData.commissionRate || {};
+    const pick = (value, configured, fallback, last) => {
+      const candidates = [value, configured, fallback, last];
+      for (let i = 0; i < candidates.length; i += 1) {
+        if (candidates[i] !== undefined && candidates[i] !== null) {
+          return Number(candidates[i]) || 0;
+        }
+      }
+      return 0;
+    };
+    return {
+      publish: pick(
+        params.publishRate,
+        cfg.contentPublisher,
+        commonData.defaultPublishRate,
+        0.7
+      ),
+      developer: pick(
+        params.develeperRate,
+        cfg.toolDeveloper,
+        commonData.defaultDeveloperRate,
+        0.2
+      ),
+      transfer: pick(
+        params.transferRate,
+        cfg.contentTransfer,
+        commonData.defaultTransferRate,
+        0.1
+      ),
+    };
+  },
+
+  /**
+   * 按 token 计费（模型调用）：网关非流式之外的所有模型请求走这里。
+   */
+  recordUsage: async (data, params, status, db) => {
+    data = data || {};
+    params = params || {};
+    const price = Billing.priceForTokens(
+      data,
+      {
+        model: params.model,
+        apiName: params.apiName,
+        documentId: params.documentId,
+        rootAccount: params.root,
+        taxRate: params.taxRate,
+      },
+      params.folderName
     );
 
-    pointCost = Math.max(pointCost, commonData.minCost || 10);
-
-    params.margin = Math.floor((params.marginRate || 0.1) * pointCost || 0);
+    params.margin = price.margin;
+    params.tokenRate = price.tokenRate;
 
     console.log(
       "recordUsage pointCost: ",
-      pointCost,
+      price.points,
       "margin: ",
-      params.margin
+      price.margin
     );
+
+    await Billing.settlePoints(
+      params,
+      Object.assign({}, data, {
+        pointsCost: price.total,
+        points: price.points,
+        margin: price.margin,
+        taxRate: price.taxRate,
+        tokenRate: price.tokenRate,
+        model: price.model,
+        type: data.type || "aigcText",
+        label: data.label || "算力消费",
+      }),
+      db
+    );
+  },
+
+  /**
+   * 按次 / 按字符计费（工具 API）：单价换算在 toolPlatforms.computeToolBilling()。
+   *   data: { points, label, units, unit, priceCny, result }
+   */
+  chargePoints: async (data, params, db) => {
+    data = data || {};
+    params = params || {};
+
+    let pointCost = Math.max(1, Math.floor(Number(data.points) || 0));
+    pointCost = Math.max(1, Math.floor(pointCost * (commonData.discount || 1)));
+    // 需要「最低消费」时在 common.js 配 toolMinCost（默认 0，保持与官方单价一致）
+    const minPoints = Math.max(0, Math.floor(Number(commonData.toolMinCost) || 0));
+    if (pointCost < minPoints) pointCost = minPoints;
+    // 工具单价很小，用 ceil 保证小额调用也有 1 点毛利可分成
+    params.margin = Math.ceil(pointCost * (params.marginRate || 0.1));
+
+    const usage = {
+      pointsCost: pointCost + params.margin,
+      points: pointCost,
+      margin: params.margin,
+      units: Number(data.units) || 0,
+      unit: data.unit || "request",
+      priceCny: Number(data.priceCny) || 0,
+      model: data.model || params.model || "tool",
+      taxRate: Number(params.marginRate) || 0,
+    };
+
+    await Billing.settlePoints(
+      params,
+      Object.assign({}, data, {
+        pointsCost: usage.pointsCost,
+        type: "aigcTool",
+        label: data.label ? data.label + " 调用" : "工具调用",
+      }),
+      db
+    );
+
+    return usage;
+  },
+
+  /**
+   * 统一结算收尾：扣积分 → 写用量记录 → 发放发布者 / 开发者 / 传播者提成。
+   * 三条链路（网关非流式 / 流式 / 工具）都走这里，账目与分成只有一份实现。
+   *
+   *   params: { folderName, root, agentId, from, documentId, marginRate, sessionData }
+   *   data:   { pointsCost, margin, type, label, result, ...记录字段 }
+   */
+  settlePoints: async (params, data, db) => {
+    const pointsCost = Math.max(
+      0,
+      Math.floor(Number(data && data.pointsCost) || 0)
+    );
+    if (!pointsCost) return;
+
+    params.pointsCost = pointsCost;
+    // 会话级用量（部分页面用 session 里的 tokenUsed 做进度展示）
+    if (params.sessionData && typeof params.sessionData === "object") {
+      params.sessionData.tokenUsed =
+        (Number(params.sessionData.tokenUsed) || 0) + pointsCost;
+    }
+
+    const rates = Billing.commissionRates(params);
 
     consumePoints(
       params.folderName,
-      pointCost + params.margin,
-      `算力消费`,
+      pointsCost,
+      (data && data.label) || "算力消费",
       db,
       async (ret) => {
         try {
           let defaultId = "1714628260";
           Object.assign(params, data);
-          console.log("recordUsage params: ", params);
-          params.pointsCost = pointCost + params.margin;
-          params.type = "aigcText";
+          params.pointsCost = pointsCost;
+          params.type = (data && data.type) || "aigcText";
+
           recordRequestItem(params, "questionData", db, () => {
             params.root = params.root || defaultId;
-            if (params.root) {
-              console.log("_奖励发布者: ", params.root);
-              let rate = params.publishRate || commonData.defaultPublishRate || 0.9;
-              awardPoints(
-                params.root,
-                Math.ceil(params.margin * rate),
-                "发布者-奖励提成",
-                db,
-                () => {
-                  params.agentId = params.agentId || defaultId;
-                  console.log("_奖励开发商: ", params.agentId);
-                  awardPoints(
-                    params.agentId,
-                    Math.ceil(params.margin * (params.develeperRate || commonData.defaultDeveloperRate || 0.1)),
-                    "开发者-奖励提成",
-                    db,
-                    () => {
-                      params.from = params.from || defaultId;
-                      if (
-                        params.from === params.root ||
-                        params.from === params.folderName
-                      ) {
-                        params.from = defaultId;
-                      }
-                      console.log("_奖励传播者: ", params.from);
-                      awardPoints(
-                        params.from,
-                        Math.ceil(params.margin * (params.transferRate || commonData.defaultTransferRate || 0.01)),
-                        "传播者-奖励提成",
-                        db,
-                        () => {
-                          db.close();
-                        },
-                        params.documentId
-                      );
-                    },
-                    params.documentId
-                  );
-                },
-                params.documentId
-              );
+            if (!params.root) return;
+
+            console.log("_奖励发布者: ", params.root);
+            awardPoints(
+              params.root,
+              Math.ceil((Number(params.margin) || 0) * rates.publish),
+              "发布者-奖励提成",
+              db,
+              () => {
+                params.agentId = params.agentId || defaultId;
+                console.log("_奖励开发商: ", params.agentId);
+                awardPoints(
+                  params.agentId,
+                  Math.ceil((Number(params.margin) || 0) * rates.developer),
+                  "开发者-奖励提成",
+                  db,
+                  () => {
+                    params.from = params.from || defaultId;
+                    if (
+                      params.from === params.root ||
+                      params.from === params.folderName
+                    ) {
+                      params.from = defaultId;
+                    }
+                    console.log("_奖励传播者: ", params.from);
+                    awardPoints(
+                      params.from,
+                      Math.ceil((Number(params.margin) || 0) * rates.transfer),
+                      "传播者-奖励提成",
+                      db,
+                      () => {
+                        db.close();
+                      },
+                      params.documentId
+                    );
+                  },
+                  params.documentId
+                );
+              },
+              params.documentId
+            );
+          }).catch((e) => {
+            console.log("recordRequestItem err: ", e);
+            try {
+              db.close();
+            } catch (closeErr) {
+              console.log("db close err: ", closeErr);
             }
           });
         } catch (e) {
@@ -357,18 +540,27 @@ const Billing = {
   },
 };
 
-let aiRequestConfirm = function (req, res, db) {
+let aiRequestConfirm = function (req, res, db, recordId, recordIdText) {
   adjustQuery(req, db, (query) => {
-    _aiRequestConfirm(query, req, res, db);
+    _aiRequestConfirm(query, req, res, db, recordId, recordIdText);
   });
 };
 
-let _aiRequestConfirm = function (query, req, res, db) {
+let _aiRequestConfirm = function (query, req, res, db, recordId, recordIdText) {
   let sData = req.session.data;
   let tQuery = JSON.parse(JSON.stringify(query));
   let config = interface.data[tQuery.apiName] || {};
   if (typeof config.qCallback === "function") {
     query = config.qCallback(tQuery);
+  }
+  // GPT-5 等模型拒绝 max_tokens，按供应商声明的字段名改名（仅非流式路径；
+  // 流式路径会直接移除 max_tokens，避免被上游截断）。
+  if (config.maxTokensField && query.max_tokens !== undefined) {
+    query[config.maxTokensField] = query.max_tokens;
+    delete query.max_tokens;
+  }
+  if (config.strictBody) {
+    delete query.parameters;
   }
   delete query.apiName;
   delete query.apiKey;
@@ -444,193 +636,90 @@ let _aiRequestConfirm = function (query, req, res, db) {
         );
         if (gap < 5 * 60 * 1000 + 300) {
           // 超过 300 秒，算为请求失败
-          let tokenCount = 0;
-          let agentId = req.body.agentId || "1714628260";
-          let from =
-            req.body.fromAccount || req.body.from || agentId || "1714628260";
-          let root = req.body.rootAccount || agentId || "1714628260";
-
-          usage.tokenRateMap = usage.tokenRateMap || {};
-          rData.model = tQuery.model || "api";
-          rData.model = tQuery.model.toLocaleLowerCase();
-          let exRate =
-            usage.tokenRateMap[rData.model] ||
-            ModelRate.getTokenRateMap()[rData.model] ||
-            commonData.exchangeRate ||
-            1;
-
-          delete usage.tokenRateMap;
-          if (typeof exRate === "number") {
-            exRate = {
-              input: exRate,
-              output: exRate,
-            };
-          }
-
-          if (tQuery.apiName === "custom") {
-            exRate.input = tQuery.inputPrice / 1000000 || 0.1;
-            exRate.output = tQuery.outputPrice / 1000000 || 0.4;
-          } else {
-            exRate.input = exRate.input || 1;
-            exRate.output = exRate.output || 1;
-          }
-
-          usage.tokenRate = exRate;
-          usage.prompt_tokens =
-            usage.prompt_tokens === undefined ? 100 : usage.prompt_tokens;
-          usage.completion_tokens =
-            usage.completion_tokens === undefined
-              ? 100
-              : usage.completion_tokens;
-          tokenCount = Math.floor(
-            usage.prompt_tokens * exRate.input +
-            usage.completion_tokens * exRate.output
-          );
-
-          tokenCount =
-            Math.max(commonData.minCost, tokenCount) *
-            (commonData.discount || 1);
-          tokenCount = Math.floor(tokenCount);
-
-          let hUrl = req.get("referer");
-          let documentId =
+          const agentId = req.body.agentId || "1714628260";
+          const from = req.body.fromAccount || req.body.from || agentId;
+          const root = req.body.rootAccount || agentId;
+          const hUrl = req.get("referer");
+          const documentId =
             query.documentId ||
             WebTool.objectTool.urlQuery(hUrl, "id") ||
             hUrl ||
             tQuery.documentId;
 
-          let tRate = undefined;
-          if (documentId) {
-            tRate = commonData.marginMap[documentId];
-          }
+          // 费率 / 毛利 / 折扣与 recordUsage、chargePoints 共用同一套换算
+          const price = Billing.priceForTokens(usage, tQuery, sData.folderName);
 
-          let taxRate =
-            tRate !== undefined
-              ? tRate
-              : commonData.taxRateMap[tQuery.apiName] || commonData.marginRate;
+          const responseUsage = Object.assign({}, usage);
+          delete responseUsage.tokenRateMap;
+          responseUsage.prompt_tokens = price.promptTokens;
+          responseUsage.completion_tokens = price.completionTokens;
+          responseUsage.pointsCost = price.total;
+          responseUsage.points = price.points;
+          responseUsage.margin = price.margin;
+          responseUsage.taxRate = price.taxRate;
+          responseUsage.tokenRate = price.tokenRate;
+          responseUsage.model = price.model;
+          responseUsage.recordId = recordIdText;
 
-          console.log("tQuery.taxRate: ", tQuery.taxRate);
+          rData.model = price.model;
+          rData.usage = responseUsage;
+          rData.recordId = recordIdText;
 
-          if (tQuery.taxRate) {
-            taxRate = tQuery.taxRate;
-          }
-
-          let margin = tokenCount * taxRate;
-          if (
-            tQuery.apiName === "custom" &&
-            ((!documentId && !root) || root === sData.folderName + "")
-          ) {
-            margin = 100;
-          }
-
-          tokenCount += margin;
-          tokenCount = Math.floor(tokenCount);
-
-          console.log("consumePoints", tokenCount, margin);
-
-          sData.tokenUsed += tokenCount;
-          rData.usage = rData.usage || {};
-          rData.usage.pointsCost = tokenCount;
-          rData.usage.model = query.model;
-          rData.usage.taxRate = Number(taxRate);
-          rData.usage.margin = margin;
-
+          // 先回数据，再异步结算，避免计费拖慢响应
           WebTool.requestTool.sendData(rData, req, res);
 
-          consumePoints(
-            sData.folderName,
-            tokenCount,
-            `算力消费`,
-            db,
-            async (ret) => {
-              rData.usage = usage || {};
-              let logined = new ConfigObject(loginedPath);
-              logined.data = logined.data || {};
-              delete rData.choices;
-              let d = rData.usage || {};
-              d.context = req.body.context;
-              d.apiName = rData.apiName;
-              //记录本次请求
-              d.documentId = tQuery.documentId || documentId;
-              d.folderName = sData.folderName;
-              d.apiName = rData.apiName;
-              d.model = rData.model;
-              d.root = root;
-              d.created = rData.created || new Date().getTime();
-              rData.data = rData.data || "";
-              d.data = rData.data || d.result || "";
-              if (d.type === "aigcImage") {
-                const result = (await WebTool.objectTool.compressImageNode(
-                  d.data,
-                  {
-                    maxWidth: 900, // 可选，默认 800
-                    targetSizeKb: 150, // 可选，默认 200
-                  }
-                )) || {
-                  base64: "",
-                };
-                d.data = result.base64;
-              } else if (typeof rData.data !== "string") {
-                d.data = JSON.stringify(d.data);
+          (async () => {
+            try {
+              let recordData = rData.data || responseUsage.result || "";
+              if (responseUsage.type === "aigcImage") {
+                const compressed =
+                  (await WebTool.objectTool.compressImageNode(recordData, {
+                    maxWidth: 900,
+                    targetSizeKb: 150,
+                  })) || { base64: "" };
+                recordData = compressed.base64;
+              } else if (typeof recordData !== "string") {
+                recordData = JSON.stringify(recordData);
               }
 
-              d.baseId = tQuery.baseContent
-                ? mmh3.x64.hash128(tQuery.baseContent, 31)
-                : "default";
-
-              try {
-                recordRequestItem(d, "questionData", db, () => {
-                  if (root) {
-                    console.log("_奖励发布者: ", root);
-                    commonData.commissionRate = commonData.commissionRate || {};
-                    let rate =
-                      commonData.commissionRate.contentPublisher || 0.7;
-                    awardPoints(
-                      root,
-                      Math.ceil(margin * rate),
-                      "发布者-奖励提成",
-                      db,
-                      () => {
-                        console.log("_奖励开发商: ", agentId);
-                        awardPoints(
-                          agentId,
-                          Math.ceil(
-                            margin * commonData.commissionRate.toolDeveloper
-                          ),
-                          "开发者-奖励提成",
-                          db,
-                          () => {
-                            if (from === root || from === sData.folderName) {
-                              from = "1714628260";
-                            }
-                            console.log("_奖励传播者: ", from);
-                            awardPoints(
-                              from,
-                              Math.ceil(
-                                margin *
-                                commonData.commissionRate.contentTransfer
-                              ),
-                              "传播者-奖励提成",
-                              db,
-                              () => {
-                                db.close();
-                              },
-                              documentId
-                            );
-                          },
-                          documentId
-                        );
-                      },
-                      documentId
-                    );
-                  }
-                });
-              } catch (e) {
-                console.log("recordRequestItem err: ", e);
-              }
-            },
-            documentId
-          );
+              await Billing.settlePoints(
+                {
+                  folderName: sData.folderName,
+                  root: root,
+                  agentId: agentId,
+                  from: from,
+                  documentId: documentId,
+                  sessionData: sData,
+                  context: req.body.context,
+                },
+                Object.assign({}, responseUsage, {
+                  pointsCost: price.total,
+                  points: price.points,
+                  margin: price.margin,
+                  taxRate: price.taxRate,
+                  tokenRate: price.tokenRate,
+                  apiName: rData.apiName,
+                  documentId: tQuery.documentId || documentId,
+                  folderName: sData.folderName,
+                  model: price.model,
+                  root: root,
+                  created: rData.created || new Date().getTime(),
+                  result: recordData,
+                  data: recordData,
+                  baseId: tQuery.baseContent
+                    ? mmh3.x64.hash128(tQuery.baseContent, 31)
+                    : "default",
+                  type: responseUsage.type || "aigcText",
+                  label: "算力消费",
+                  _id: recordId,
+                  recordId: recordIdText,
+                }),
+                db
+              );
+            } catch (e) {
+              console.warn("[aiGatewayRequest] 积分结算失败:", e && e.message);
+            }
+          })();
         } else {
           console.log("超过 300 秒:", gap);
           WebTool.requestTool.sendData(rData, req, res);
@@ -661,6 +750,157 @@ let _aiRequestConfirm = function (query, req, res, db) {
   }
 };
 
+// 基于内容生成稳定版本 ID：JSON 内容按规范化后的 JSON 计算，普通文本按原文计算。
+let buildRequestVersionId = function (result) {
+  let temp = result;
+
+  try {
+    if (result) {
+      const json = WebTool.objectTool.extractJSON(result);
+      temp = JSON.stringify(json);
+    }
+  } catch (e) { }
+
+  return mmh3.x64.hash128(temp || "", 31);
+};
+
+// 生成作品记录 id：aiStreamRequest / aiGatewayRequest 在请求开始时先分配，
+// 写库时作为 questionData._id，并随响应返回给前端，供后续工具调用关联。
+let createRecordId = function () {
+  return new ObjectId();
+};
+
+// 把字符串 / ObjectId 统一成合法的 ObjectId，非法值返回 null。
+let normalizeRecordId = function (value) {
+  if (!value) return null;
+  if (value instanceof ObjectId) return value;
+  const text = String(value);
+  return /^[0-9a-fA-F]{24}$/.test(text) ? new ObjectId(text) : null;
+};
+
+// 统一整理待写入 questionData 的记录：
+// - 默认分享（isShare 统一存为字符串 "true"，与查询端过滤规则保持一致）
+// - 每条记录按自身 result 计算 versionId，避免批量写入时共用同一个版本号
+// - 写入 _time；显式传入的 _id 会被保留（作品 / 工具记录用预生成 id 关联）
+let normalizeRequestItem = function (item) {
+  const rawIsShare = item.isShare;
+  let isShare = "true";
+
+  if (rawIsShare === false || rawIsShare === "false" || rawIsShare === 0 || rawIsShare === "0") {
+    isShare = "false";
+  } else if (rawIsShare !== undefined && rawIsShare !== null && rawIsShare !== "") {
+    isShare = "true";
+  }
+
+  const newItem = {
+    ...item,
+    versionId: buildRequestVersionId(item.result),
+    isShare,
+    viewCount: Number(item.viewCount) || 0,
+    _time: Date.now(),
+  };
+
+  if (
+    newItem._id === undefined ||
+    newItem._id === null ||
+    newItem._id === ""
+  ) {
+    delete newItem._id;
+  } else {
+    const recordId = normalizeRecordId(newItem._id);
+    if (recordId) newItem._id = recordId;
+    else delete newItem._id;
+  }
+
+  return newItem;
+};
+
+// 带 _id 的作品记录以 _id 为幂等键写入：
+// 生成记录（aiStreamRequest / aiGatewayRequest）与首次版本存档（putQuestionData）
+// 共用同一个 _id。谁先写入谁创建，后写入的一方只补自己的字段，
+// 既不会产生第二份副本，也不会因为 duplicate key 丢掉计费 / 提成。
+let isDuplicateKeyError = function (err) {
+  if (!err) return false;
+  if (err.code === 11000 || err.code === 11001) return true;
+  const writeErrors =
+    err.writeErrors || (err.result && err.result.writeErrors) || [];
+  return (
+    Array.isArray(writeErrors) &&
+    writeErrors.some(
+      (item) => item && (item.code === 11000 || item.code === 11001)
+    )
+  );
+};
+
+let upsertExplicitIdItems = async function (tObject, items) {
+  const billingFields = [
+    "pointsCost",
+    "points",
+    "margin",
+    "taxRate",
+    "tokenRate",
+    "model",
+    "usage",
+    "apiName",
+    "units",
+    "unit",
+    "priceCny",
+    "created",
+    "root",
+    "agentId",
+    "from",
+    "documentId",
+    "recordId",
+    "baseId",
+  ];
+  let insertedCount = 0;
+  let upsertedCount = 0;
+
+  for (const item of items) {
+    if (item._id === undefined) {
+      // 同一批里混入无 _id 的记录时沿用普通插入；重复内容由调用方去重。
+      try {
+        await tObject.insertOne(item);
+        insertedCount += 1;
+      } catch (err) {
+        if (!isDuplicateKeyError(err)) throw err;
+      }
+      continue;
+    }
+
+    const setOnInsert = { ...item };
+    delete setOnInsert._id;
+
+    const set = {};
+    billingFields.forEach((field) => {
+      if (item[field] !== undefined) {
+        set[field] = item[field];
+        // 同一路径不能同时出现在 $set 与 $setOnInsert 中。
+        delete setOnInsert[field];
+      }
+    });
+
+    const updateDoc = { $setOnInsert: setOnInsert };
+    if (Object.keys(set).length) updateDoc.$set = set;
+
+    const updated = await tObject.updateOne(
+      { _id: item._id },
+      updateDoc,
+      { upsert: true }
+    );
+
+    const matchCount = Number(
+      updated && (updated.matchedCount !== undefined
+        ? updated.matchedCount
+        : updated.n)
+    ) || 0;
+    if (matchCount > 0) upsertedCount += 1;
+    else insertedCount += 1;
+  }
+
+  return { insertedCount, upsertedCount };
+};
+
 let recordRequestItem = async function (
   qItem,
   tName = "questionData",
@@ -671,63 +911,47 @@ let recordRequestItem = async function (
   const dbItem = db.db();
   const tObject = dbItem.collection(tName);
 
-  let temp = qItem.result;
+  // 单条与批量写入走同一套默认值整理逻辑
+  const tData = (Array.isArray(qItem) ? qItem : [qItem]).map(normalizeRequestItem);
 
   try {
-    if (qItem.result) {
-      const json = WebTool.objectTool.extractJSON(qItem.result);
-      temp = JSON.stringify(json);
-    }
-  } catch (e) { }
+    // 显式带 _id 的记录（作品 / 工具调用）不再做内容去重：
+    // 该 id 已经随生成响应返回给前端，必须保证库里能查到。
+    let insertList = tData;
 
-  // 基于内容生成稳定版本 ID
-  qItem.versionId = mmh3.x64.hash128(temp || "", 31);
+    if (!tData.some((item) => item._id !== undefined)) {
+      // 构建去重查询条件
+      const orConditions = tData.map((item) => {
+        const condition = {};
 
-  let tData = Array.isArray(qItem) ? qItem : [qItem];
+        uniqueFields.forEach((field) => {
+          condition[field] = item[field];
+        });
 
-  tData = tData.map((item) => {
-    const newItem = {
-      ...item,
-      _time: Date.now(),
-    };
-
-    delete newItem._id;
-
-    return newItem;
-  });
-
-  try {
-    // 构建去重查询条件
-    const orConditions = tData.map((item) => {
-      const condition = {};
-
-      uniqueFields.forEach((field) => {
-        condition[field] = item[field];
+        return condition;
       });
 
-      return condition;
-    });
+      // 查询已存在的数据
+      const existsList = await tObject
+        .find({
+          $or: orConditions,
+        })
+        .toArray();
 
-    // 查询已存在的数据
-    const existsList = await tObject
-      .find({
-        $or: orConditions,
-      })
-      .toArray();
+      // 构建已存在 key 集合
+      const existsSet = new Set(
+        existsList.map((item) =>
+          uniqueFields.map((field) => item[field]).join("::")
+        )
+      );
 
-    // 构建已存在 key 集合
-    const existsSet = new Set(
-      existsList.map((item) =>
-        uniqueFields.map((field) => item[field]).join("::")
-      )
-    );
+      // 过滤重复数据
+      insertList = tData.filter((item) => {
+        const key = uniqueFields.map((field) => item[field]).join("::");
 
-    // 过滤重复数据
-    const insertList = tData.filter((item) => {
-      const key = uniqueFields.map((field) => item[field]).join("::");
-
-      return !existsSet.has(key);
-    });
+        return !existsSet.has(key);
+      });
+    }
 
     // 没有需要插入的数据
     if (insertList.length === 0) {
@@ -742,7 +966,18 @@ let recordRequestItem = async function (
     }
 
     // 批量插入
-    const result = await tObject.insertMany(insertList);
+    let result;
+    try {
+      result = await tObject.insertMany(insertList);
+    } catch (err) {
+      // 版本存档可能已经用同一个 recordId 先写入（并发的 putQuestionData）。
+      // 此时按 _id 幂等补写，而不是把它当成失败丢掉。
+      if (!isDuplicateKeyError(err)) throw err;
+      console.warn(
+        "[recordRequestItem] duplicate _id, fallback to idempotent upsert"
+      );
+      result = await upsertExplicitIdItems(tObject, insertList);
+    }
 
     if (typeof callback === "function") {
       callback(result);
@@ -758,6 +993,68 @@ let recordRequestItem = async function (
 // ============================================================
 // 协议适配器：把各家原生流统一成 { content, reasoning, usage, done }
 // ============================================================
+
+/**
+ * 兼容各家 reasoning 字段的差异：
+ * - DeepSeek / 智谱 / 硅基流动：delta.reasoning_content
+ * - OpenRouter / 部分网关：delta.reasoning
+ * - 部分 OpenAI 兼容实现：delta.thinking / delta.thought
+ * - reasoning_details：数组，元素可能是 { text } / { content } / { summary }
+ * - 非流式兜底：choice.message.reasoning_content / 顶层 json.reasoning_content
+ */
+function collectReasoningText(value) {
+  if (!value) return "";
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (typeof item === "string") return item;
+        if (!item || typeof item !== "object") return "";
+        const direct =
+          item.text ||
+          item.summary ||
+          item.reasoning ||
+          item.reasoning_content ||
+          "";
+        return (
+          collectReasoningText(direct) || collectReasoningText(item.content)
+        );
+      })
+      .join("");
+  }
+  if (typeof value === "object") {
+    const direct =
+      value.text ||
+      value.summary ||
+      value.reasoning ||
+      value.reasoning_content ||
+      "";
+    return collectReasoningText(direct) || collectReasoningText(value.content);
+  }
+  return "";
+}
+
+function extractReasoningDelta(delta, choice, json) {
+  const message = (choice && choice.message) || {};
+  const candidates = [
+    delta && delta.reasoning_content,
+    delta && delta.reasoning,
+    delta && delta.thinking,
+    delta && delta.thought,
+    delta && delta.reasoning_details,
+    message.reasoning_content,
+    message.reasoning,
+    json && json.reasoning_content,
+    json && json.reasoning,
+    json && json.thinking,
+  ];
+  for (const value of candidates) {
+    const text = collectReasoningText(value);
+    if (text) return text;
+  }
+  return "";
+}
+
 const ProtocolAdapters = {
   /**
    * OpenAI 兼容系：GPT / DeepSeek / Kimi / 通义 / 智谱 / Grok / OpenRouter...
@@ -768,14 +1065,22 @@ const ProtocolAdapters = {
     parse(eventName, json) {
       const choice = json.choices?.[0];
       if (!choice) {
-        // 某些平台只在最后一条返回 usage，没有 choices
-        if (json.usage) return { usage: normalizeUsage(json.usage, "openai") };
+        // 少数网关把 reasoning 放在事件顶层、不带 choices
+        const reasoning = extractReasoningDelta({}, null, json);
+        if (reasoning || json.usage) {
+          return {
+            reasoning,
+            usage: json.usage
+              ? normalizeUsage(json.usage, "openai")
+              : undefined,
+          };
+        }
         return {};
       }
       const delta = choice.delta || {};
       return {
         content: delta.content || "",
-        reasoning: delta.reasoning_content || delta.reasoning || "",
+        reasoning: extractReasoningDelta(delta, choice, json),
         usage: json.usage ? normalizeUsage(json.usage, "openai") : undefined,
         done: choice.finish_reason != null,
       };
@@ -830,12 +1135,18 @@ const ProtocolAdapters = {
     isJsonArrayStream: false,
     parse(eventName, json) {
       const cand = json.candidates?.[0];
-      let content = "";
-      if (cand?.content?.parts) {
-        content = cand.content.parts.map((p) => p.text || "").join("");
-      }
+      const parts = (cand && cand.content && cand.content.parts) || [];
+      const content = parts
+        .filter((part) => !part.thought)
+        .map((part) => part.text || "")
+        .join("");
+      const reasoning = parts
+        .filter((part) => part.thought)
+        .map((part) => part.text || "")
+        .join("");
       return {
         content,
+        reasoning,
         usage: json.usageMetadata
           ? normalizeUsage(json.usageMetadata, "gemini")
           : undefined,
@@ -1108,6 +1419,12 @@ let data = {
         );
       }
 
+      // 本次生成对应的 questionData 记录 id：随 SSE 先发给前端，
+      // 后续工具调用带上它就能挂到这条作品记录下。
+      const recordId = createRecordId();
+      const recordIdText = recordId.toHexString();
+      console.log("[aiStreamRequest] recordId:", recordIdText);
+
       // ─────────────────────────────────────────────
       // 1. 预校验余额（100 积分保证金）
       // ─────────────────────────────────────────────
@@ -1200,6 +1517,9 @@ let data = {
         }
       }, 15_000);
 
+      // 先告知前端本次生成记录的 id，工具调用可立即带上它。
+      await writeEvent({ recordId: recordIdText });
+
       // ─────────────────────────────────────────────
       // 6. Token 节流计数器
       // ─────────────────────────────────────────────
@@ -1255,19 +1575,41 @@ let data = {
         }
 
         // ── 7.1 组装请求 ──────────────────────────
+        // 在 qCallback 覆盖之前记下调用方是否显式给了 max_tokens：
+        // 显式值要保留，未显式给出时仍沿用原逻辑删除 provider 默认值。
+        const clientMaxTokens = tQuery.max_tokens;
         const query = apiConfig.qCallback
           ? apiConfig.qCallback(tQuery)
           : tQuery;
         query.stream = true;
 
-        // query.max_tokens = 2048;
-        delete query.max_tokens; // 由调用方控制，避免被上游强行截断
+        // 官方 OpenAI 的流式 Chat Completions 默认不返回 usage，
+        // 用 provider 级开关要求最后一帧带上真实 token 用量（不影响其他兼容网关）。
+        if (protocol === "openai" && apiConfig.streamUsage) {
+          query.stream_options = Object.assign({}, query.stream_options, {
+            include_usage: true,
+          });
+        }
 
-        // 从 referer 解析文档 ID / agent 信息
+        // 官方 OpenAI 对未知字段很严格：移除默认 query 里继承的 parameters。
+        if (apiConfig.strictBody) {
+          delete query.parameters;
+        }
+
+        // 调用方显式指定 max_tokens 时保留（长 JSON 生成需要高于默认 64K 的输出上限）；
+        // 未指定时删除 provider 默认值，避免被上游强行截断。GPT-5 等要求改名
+        // max_tokens 或严格 body 的 provider 仍走原有删除逻辑。
+        if (
+          clientMaxTokens === undefined ||
+          clientMaxTokens === null ||
+          apiConfig.maxTokensField ||
+          apiConfig.strictBody
+        ) {
+          delete query.max_tokens;
+        }
+
         const hUrl = req.get("referer") || "";
-        tQuery.documentId =
-
-          WebTool.objectTool.urlQuery(hUrl, "id") || hUrl;
+        tQuery.documentId = tQuery.documentId || WebTool.objectTool.urlQuery(hUrl, "id") || hUrl;
 
         tQuery.taxRate = tQuery.taxRate || 0.1;
 
@@ -1377,7 +1719,9 @@ let data = {
 
             await writeEvent({
               content: delta.content || "",
-              reasoning_content: delta.reasoning || undefined,
+              // 即使这一拍没有思考内容也保留字段，方便前端/调试面板确认协议；
+              // 有内容时才是真正的 reasoning_content 增量。
+              reasoning_content: delta.reasoning || "",
               usage: usageSnapshot,
             });
 
@@ -1412,7 +1756,11 @@ let data = {
 
           // 上游发送最终 usage
           if (delta.done && upstreamUsage) {
-            await writeEvent({ usage: upstreamUsage, final: true });
+            await writeEvent({
+              usage: upstreamUsage,
+              final: true,
+              recordId: recordIdText,
+            });
           }
         };
 
@@ -1472,7 +1820,11 @@ let data = {
             _source: "local",
           };
 
-          await writeEvent({ usage: finalUsage, final: true });
+          await writeEvent({
+            usage: finalUsage,
+            final: true,
+            recordId: recordIdText,
+          });
           safeWrite("data: [DONE]\n\n");
 
           let baseId = tQuery.baseContent
@@ -1480,7 +1832,12 @@ let data = {
             : "default";
 
           await Billing.recordUsage(
-            { ...finalUsage, result: fullContent },
+            {
+              ...finalUsage,
+              result: fullContent,
+              _id: recordId,
+              recordId: recordIdText,
+            },
             {
               model: tQuery.model,
               root: tQuery.root,
@@ -1490,6 +1847,7 @@ let data = {
               documentId: tQuery.documentId,
               from: tQuery.from,
               marginRate: tQuery.taxRate || 0.1,
+              sessionData: sessionData,
             },
             "success",
             db
@@ -1523,6 +1881,8 @@ let data = {
               completion_tokens: consumed,
               total_tokens: promptTokensLocal + consumed,
               result: fullContent,
+              _id: recordId,
+              recordId: recordIdText,
             },
             {
               model: tQueryRef.model,
@@ -1533,6 +1893,7 @@ let data = {
               from: tQueryRef.from,
               documentId: tQueryRef.documentId,
               marginRate: tQueryRef.taxRate || 0.1,
+              sessionData: sessionData,
             },
             isAbort ? "interrupted" : "error",
             db
@@ -1564,8 +1925,14 @@ let data = {
             }
           }
 
+          // 本次生成对应的 questionData 记录 id：随响应返回给前端，
+          // 后续工具调用带上它就能挂到这条作品记录下。
+          const recordId = createRecordId();
+          const recordIdText = recordId.toHexString();
+          console.log("[aiGatewayRequest] recordId:", recordIdText);
+
           try {
-            aiRequestConfirm(req, res, db);
+            aiRequestConfirm(req, res, db, recordId, recordIdText);
           } catch (e) {
             console.log("error", e);
             WebTool.requestTool.sendData(
@@ -1593,5 +1960,9 @@ let data = {
     },
   },
 };
+
+// 供其他自定义接口复用计费逻辑（如 interface/deepseekTool.js）。
+// 该字段没有 callback，RestFulConfig 不会把它注册成 HTTP 路由。
+data.Billing = Billing;
 
 module.exports = data;

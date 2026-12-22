@@ -23,9 +23,11 @@
       >
         <svg
           class="aigcvis-svg"
-          viewBox="0 0 600 400"
+          viewBox="40 20 520 360"
           fill="none"
           xmlns="http://www.w3.org/2000/svg"
+          aria-hidden="true"
+          focusable="false"
         >
           <line
             v-for="(ln, i) in inputHiddenLines"
@@ -159,18 +161,119 @@
           </text>
         </svg>
 
-        <div class="aigcvis-hint">
-          <span class="aigcvis-hint-icon">⟨ ✨ 🧠 ⚡ ⟩</span>
-          <span class="aigcvis-hint-phase">{{ currentPhase.prefix }}</span>
-          <transition name="hint-swap" mode="out-in">
-            <span class="aigcvis-hint-text" :key="currentHintText">
-              {{ currentHintText }}
+        <transition name="milestone-pop">
+          <div v-if="milestone" class="aigcvis-milestone" role="status">
+            <span class="aigcvis-milestone-icon" aria-hidden="true">{{
+              milestone.icon
+            }}</span>
+            <span class="aigcvis-milestone-text">{{ milestone.text }}</span>
+            <span class="aigcvis-milestone-pct">{{ milestone.at }}%</span>
+          </div>
+        </transition>
+
+        <div
+          class="aigcvis-hint"
+          :class="{ 'is-generating': isGenerating, 'is-long': longWaiting }"
+        >
+          <div class="aigcvis-hint-head">
+            <span class="aigcvis-hint-phase">
+              <span class="aigcvis-hint-phase-icon" aria-hidden="true">{{
+                phaseIcon
+              }}</span>
+              {{ phaseLabel }}
             </span>
-          </transition>
-          <span class="aigcvis-hint-percent"
-            >{{ Math.floor(progress) }}%</span
+            <span class="aigcvis-hint-say">
+              <transition name="hint-swap">
+                <span class="aigcvis-hint-text" :key="hintText">{{
+                  hintText
+                }}</span>
+              </transition>
+            </span>
+            <span class="aigcvis-hint-percent"
+              >{{ Math.floor(progress) }}<i>%</i></span
+            >
+          </div>
+
+          <!-- 模型思考（reason_content / reasoning_content）实时流：
+               有推理内容时占用小贴士的位置，让等待的人能读到「它正在想什么」 -->
+          <div
+            v-if="reasonText"
+            class="aigcvis-reason"
+            :class="{ 'is-live': reasonLive }"
+            role="log"
+            aria-live="off"
+            aria-label="模型思考过程"
           >
-          <span class="aigcvis-hint-dots"><i></i><i></i><i></i></span>
+            <div class="aigcvis-reason-head">
+              <span class="aigcvis-reason-dot" aria-hidden="true"></span>
+              <span class="aigcvis-reason-label">{{
+                reasonLive ? "思考中" : "思考过程"
+              }}</span>
+              <span class="aigcvis-reason-count" aria-hidden="true"
+                >{{ reasonCount }} 字</span
+              >
+            </div>
+            <div
+              ref="reasonBox"
+              class="aigcvis-reason-body"
+              @scroll="onReasonScroll"
+            ><span class="aigcvis-reason-text">{{ reasonText }}</span
+              ><span
+                v-if="reasonLive"
+                class="aigcvis-reason-caret"
+                aria-hidden="true"
+              ></span></div>
+          </div>
+
+          <div v-else class="aigcvis-hint-tip">
+            <span class="aigcvis-tip-tag"
+              ><span aria-hidden="true">✦</span> {{ tip.tag }}</span
+            >
+            <span class="aigcvis-tip-count" aria-hidden="true">{{
+              tipCounter
+            }}</span>
+            <span class="aigcvis-tip-wrap">
+              <transition name="tip-swap">
+                <span class="aigcvis-tip-text" :key="tip.text">{{
+                  tip.text
+                }}</span>
+              </transition>
+            </span>
+          </div>
+
+          <div class="aigcvis-hint-meta">
+            <span class="aigcvis-meta-slot">
+              <transition name="tip-swap" mode="out-in">
+                <span
+                  v-if="cheerText"
+                  key="cheer"
+                  class="aigcvis-cheer-say"
+                  role="status"
+                  >{{ cheerText }}</span
+                >
+                <span v-else key="meta" class="aigcvis-meta-text">{{
+                  metaText
+                }}</span>
+              </transition>
+            </span>
+            <transition name="cheer-in">
+              <button
+                v-if="showCheer"
+                type="button"
+                class="aigcvis-cheer"
+                @click="cheer"
+              >
+                <span aria-hidden="true">👏</span>
+                <span>给 AI 加油</span>
+                <b
+                  v-if="cheerCount"
+                  :key="cheerCount"
+                  class="aigcvis-cheer-count"
+                  >{{ cheerCount }}</b
+                >
+              </button>
+            </transition>
+          </div>
         </div>
       </div>
     </transition>
@@ -213,7 +316,15 @@
       </div>
     </div>
 
-    <div v-if="!result" class="aigcvis-progressbar">
+    <div
+      v-if="!result"
+      class="aigcvis-progressbar"
+      role="progressbar"
+      aria-label="生成进度"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      :aria-valuenow="Math.floor(progress)"
+    >
       <div
         class="aigcvis-progressbar-fill"
         :style="{ width: progress + '%' }"
@@ -254,6 +365,14 @@ export default {
       currentPos: 0,
       isPrinting: false,
       result: "",
+      // ---- 模型思考流 ----
+      // 宿主（appCode.vue 之类）在流式回调里把累积的 reason_content 写进
+      // reasonContent；同时认 reason_content 这个名字，方便直接把接口字段塞进来。
+      reasonContent: "",
+      reason_content: "",
+      reasonText: "",
+      reasonCount: 0,
+      reasonLive: false,
       magicSymbols: [
         "0", "1", "{", "}", "<", ">", "/", "*", "+", "=", "?", "!", "✦", "✧", "✺", "◆", "◇", "▲", "△", "●", "○", "◉", "⚡", "⟡", "⟢", "∞", "Σ", "Δ", "λ", "α", "β", "AI", "ML", "GPT"
       ].join(""),
@@ -269,63 +388,117 @@ export default {
       // ---- 进度模拟 ----
       progress: 0,
       progressStartTime: 0,
+      elapsedSeconds: 0,
+      longWaiting: false,
 
-      // ---- 动态文案 ----
-      dynamicHintIndex: 0,
+      // ---- 等待文案 ----
+      hintText: "",
+      tip: { tag: "小技巧", text: "" },
+      tipStep: 0,
 
-      // 分阶段文案池
+      // 分阶段文案池：等待时轮换，每个阶段换一套说法
       hintPool: [
         {
           range: [0, 25],
           step: 0,
           prefix: "初始化",
+          icon: "🌱",
           messages: [
-            "正在唤醒 AI 模型...",
-            "正在加载知识图谱...",
-            "正在建立神经连接...",
-            "正在准备创作环境...",
+            "正在揭开模型的防尘布…",
+            "正在把你的一句话译成机器的语言…",
+            "正在搬来一块干净的工作台…",
+            "正在翻出相关的知识与例子…",
+            "正在给这次创作定一个起点…",
+            "正在确认工具都插好电了…",
           ],
         },
         {
           range: [25, 55],
           step: 1,
           prefix: "理解中",
+          icon: "🔍",
           messages: [
-            "正在理解你的创意意图...",
-            "正在解析关键语义...",
-            "正在检索相关灵感...",
-            "正在构建上下文...",
+            "正在揣摩你真正想要的东西…",
+            "正在把你的描述拆成几个关键线索…",
+            "正在给每个词称重，看哪个更重要…",
+            "正在回忆类似的例子，找参照…",
+            "正在搭一条不跑题的思路…",
+            "正在判断该写详细，还是该收着写…",
           ],
         },
         {
           range: [55, 85],
           step: 2,
           prefix: "生成中",
+          icon: "✍️",
           messages: [
-            "正在生成专属内容...",
-            "正在润色每一个细节...",
-            "AI 正在挥洒创意...",
-            "正在编织文字魔法...",
+            "正在一个字一个字地写…",
+            "正在比较两种写法，挑更顺的那个…",
+            "正在删掉不够好的那一版…",
+            "正在把想法接成完整的句子…",
+            "正在调整语气，让它像人说的话…",
+            "正在补几处容易漏掉的细节…",
           ],
         },
         {
           range: [85, 101],
           step: 2,
           prefix: "收尾",
+          icon: "✨",
           messages: [
-            "即将完成，正在精修...",
-            "正在做最后的优化...",
-            "马上就好，请稍候...",
+            "正在通读一遍，找不顺畅的地方…",
+            "正在校对，把多余的字拿走…",
+            "正在检查前后有没有打架…",
+            "快好了，就差最后一句落地…",
+            "正在把毛边磨平…",
           ],
         },
       ],
 
-      // 超长等待降级文案
+      // 超长等待时的安抚文案：说清「它没卡住」，别只让用户等
       patientMessages: [
-        "AI 正在深度思考，请耐心等待...",
-        "复杂的创作需要更多时间...",
-        "正在为你打磨更好的结果...",
+        "比平时久一点，说明值得慢慢写。",
+        "它没卡住，只是在比较几种写法。",
+        "进度条还在走，只是这一程慢了。",
+        "好内容都要多等一会儿，这话不假。",
       ],
+
+      // 等待时轮换的「可读内容」，比单纯转圈更能压住无聊
+      tipDeck: [
+        { tag: "小技巧", text: "把「高级感」换成具体的画面，比堆形容词管用。" },
+        { tag: "冷知识", text: "它每写一个字，都要从成千上万个候选里挑一个。" },
+        { tag: "小技巧", text: "给它一个参考样例，风格比五个形容词更稳。" },
+        { tag: "冷知识", text: "同一个提示词跑两遍，结果通常不会一样。" },
+        { tag: "慢慢来", text: "这几十秒，正好想想下一版要改哪一处。" },
+        { tag: "小技巧", text: "先定结构，再填内容，比一次提十个要求靠谱。" },
+        { tag: "冷知识", text: "模型眼里的最小单位叫 token，不是字。" },
+        { tag: "小技巧", text: "嫌回答空泛？补一句「举个具体的例子」。" },
+        { tag: "慢慢来", text: "第一版的价值，是让你知道哪些不要。" },
+        { tag: "小技巧", text: "给它一个身份，比如「你是资深编辑」。" },
+        { tag: "冷知识", text: "它不会累，但会犹豫——犹豫时在比较写法。" },
+        { tag: "慢慢来", text: "你说得越清楚，它走的弯路越少。" },
+      ],
+
+      // 点「加油」时的回话
+      cheerQuips: [
+        "AI：收到，干劲 +1",
+        "它听见了，写得稍微快了一点（大概）",
+        "动力已送达，正在加急 ✍️",
+        "AI：谢谢，会尽量少写废话",
+        "进度条悄悄挺直了腰",
+        "这声加油记在账上了 🙌",
+      ],
+      cheerCount: 0,
+      cheerText: "",
+
+      // 进度节点上的小奖励，给等待一个「一段一段过」的节奏
+      milestones: [
+        { at: 25, icon: "🌱", text: "框架立起来了，剩下的是填内容" },
+        { at: 50, icon: "⚡", text: "过半了，可以顺手接杯水" },
+        { at: 75, icon: "🎯", text: "主体写完，正在抠细节" },
+        { at: 85, icon: "⏳", text: "最后一段，正在收口" },
+      ],
+      milestone: null,
     };
   },
 
@@ -492,19 +665,30 @@ export default {
         ) || this.hintPool[this.hintPool.length - 1]
       );
     },
-    currentHintText() {
-      const elapsed = Date.now() - this.progressStartTime;
-      if (
-        this.progressStartTime &&
-        elapsed > this.estimatedDuration * 2 &&
-        this.progress < 90
-      ) {
-        return this.patientMessages[
-          this.dynamicHintIndex % this.patientMessages.length
-        ];
+    phaseIcon() {
+      return this.longWaiting ? "⏳" : this.currentPhase.icon;
+    },
+    phaseLabel() {
+      return this.longWaiting ? "深挖中" : this.currentPhase.prefix;
+    },
+    isGenerating() {
+      return this.progress >= 55;
+    },
+    // 先自己看几秒，别一上来就塞按钮
+    showCheer() {
+      return this.elapsedSeconds >= 5;
+    },
+    metaText() {
+      if (this.longWaiting) {
+        return `已等 ${this.elapsedSeconds} 秒，这段确实要多花点时间`;
       }
-      const msgs = this.currentPhase.messages;
-      return msgs[this.dynamicHintIndex % msgs.length];
+      if (this.elapsedSeconds < 5) {
+        return `通常 ${Math.round(this.estimatedDuration / 1000)} 秒左右`;
+      }
+      return `AI 已工作 ${this.elapsedSeconds} 秒`;
+    },
+    tipCounter() {
+      return `${this.tipStep || 1}/${this.tipDeck.length}`;
     },
   },
 
@@ -526,6 +710,15 @@ export default {
       }
 
       this.onResultUpdate();
+    },
+
+    // 宿主每追加一段思考内容就推过来；组件内部节流后再上屏
+    reasonContent(newVal) {
+      this._syncReason(newVal);
+    },
+
+    reason_content(newVal) {
+      this._syncReason(newVal);
     },
   },
 
@@ -549,6 +742,24 @@ export default {
 
     // ---- 低频进度更新定时器 ----
     this._progressTimerId = null;
+
+    // ---- 文案轮播：hint / tip / 加油气泡 / 里程碑 ----
+    this._tipTimerId = null;
+    this._cheerTimerId = null;
+    this._milestoneTimerId = null;
+    this._hintBag = null;
+    this._hintBagKey = "";
+    this._tipOrder = null;
+    this._tipCursor = 0;
+    this._cheerBag = null;
+    this._milestoneCursor = 0;
+    this._finishing = false;
+
+    // ---- 思考流：节流上屏 / 静默判定 / 自动跟随滚动 ----
+    this._reasonRaw = "";
+    this._reasonFlushId = null;
+    this._reasonIdleId = null;
+    this._reasonFollow = true;
 
     // ---- 非响应式 geoTick，只在此处维护 ----
     this._geoTick = 0;
@@ -583,6 +794,9 @@ export default {
     if (!this.result) {
       this._startProgress();
     }
+
+    // 宿主可能在挂载前就把首段思考内容写进 data，这里补一次首屏
+    this._syncReason(this.reasonContent || this.reason_content, true);
   },
 
   beforeUnmount() {
@@ -676,13 +890,29 @@ export default {
     },
 
     // =========================================================
-    //  进度模拟（独立 rAF，仅在等待期运行）
+    //  进度模拟（低频定时器，仅在等待期运行）
     // =========================================================
     _startProgress() {
+      this._stopProgress();
+
       this.progress = 0;
       this.progressStartTime = Date.now();
+      this.elapsedSeconds = 0;
+      this.longWaiting = false;
+      this.milestone = null;
+      this.hintText = "";
+      this.cheerText = "";
+      this._finishing = false;
+      this._hintBag = null;
+      this._hintBagKey = "";
+      this._tipOrder = null;
+      this._tipCursor = 0;
+      this._milestoneCursor = 0;
+      this._resetReasonView();
 
-      this._stopProgress();
+      // 先给一段文案，别让面板空着等第一次 tick
+      this._refreshHint(true);
+      this._refreshTip();
 
       // 进度不是动画，不应该使用 requestAnimationFrame
       // 原逻辑 60 次/s 修改 Vue 状态，等待 API 时间越长 CPU 越高
@@ -695,16 +925,115 @@ export default {
 
         this.progress = Math.min(90, target);
         this.index = this.currentPhase.step;
+        this.elapsedSeconds = Math.floor(elapsed / 1000);
 
+        // 超出预期 1.5 倍：换成安抚说法，并明确「它没卡住」
+        const longWaiting = elapsed > this.estimatedDuration * 1.5;
+        if (longWaiting !== this.longWaiting) {
+          this.longWaiting = longWaiting;
+          this._refreshHint(true);
+        }
+
+        this._fireMilestone();
       }, 1000);
 
-      if (this._hintTimerId) clearInterval(this._hintTimerId);
       this._hintTimerId = setInterval(() => {
-        this.dynamicHintIndex++;
-      }, 2500);
+        if (this._destroyed) return;
+        this._refreshHint();
+      }, 2800);
+
+      this._tipTimerId = setInterval(() => {
+        if (this._destroyed) return;
+        this._refreshTip();
+      }, 6800);
+    },
+
+    // ---- 文案轮播 ----
+    _shuffle(list) {
+      const arr = list.slice();
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    },
+
+    _refreshHint(force) {
+      const phase = this.currentPhase;
+      const key =
+        (this.longWaiting ? "long" : "phase") + this.hintPool.indexOf(phase);
+
+      if (
+        force ||
+        this._hintBagKey !== key ||
+        !this._hintBag ||
+        !this._hintBag.length
+      ) {
+        this._hintBag = this._shuffle(
+          this.longWaiting ? this.patientMessages : phase.messages
+        );
+        this._hintBagKey = key;
+      }
+
+      let next = this._hintBag.pop();
+      // 换场时别立刻重复上一句
+      if (next && next === this.hintText && this._hintBag.length) {
+        this._hintBag.unshift(next);
+        next = this._hintBag.pop();
+      }
+      if (next) this.hintText = next;
+    },
+
+    _refreshTip() {
+      if (!this.tipDeck.length) return;
+      if (!this._tipOrder || this._tipCursor >= this._tipOrder.length) {
+        this._tipOrder = this._shuffle(this.tipDeck.map((_, i) => i));
+        this._tipCursor = 0;
+      }
+      this.tip = this.tipDeck[this._tipOrder[this._tipCursor]];
+      this._tipCursor += 1;
+      this.tipStep = this._tipCursor;
+    },
+
+    // 进度到节点时弹一枚小奖励，让等待有「一段一段」的节奏
+    _fireMilestone() {
+      if (this._finishing) return;
+      const m = this.milestones[this._milestoneCursor];
+      if (!m || this.progress < m.at) return;
+
+      this._milestoneCursor += 1;
+      this.milestone = m;
+
+      if (this._milestoneTimerId) clearTimeout(this._milestoneTimerId);
+      this._milestoneTimerId = setTimeout(() => {
+        this._milestoneTimerId = null;
+        if (this._destroyed) return;
+        this.milestone = null;
+      }, 2800);
+    },
+
+    // 无聊时戳一下：给一句回话，进度不动，气氛动
+    cheer() {
+      this.cheerCount += 1;
+      if (!this._cheerBag || !this._cheerBag.length) {
+        this._cheerBag = this._shuffle(this.cheerQuips);
+      }
+      this.cheerText = this._cheerBag.pop();
+
+      if (this._cheerTimerId) clearTimeout(this._cheerTimerId);
+      this._cheerTimerId = setTimeout(() => {
+        this._cheerTimerId = null;
+        if (this._destroyed) return;
+        this.cheerText = "";
+      }, 2600);
     },
 
     finishProgress() {
+      // 结果已经回来了，剩下的里程碑没有意义，直接冲线
+      this._finishing = true;
+      this.milestone = null;
+      if (this._milestoneTimerId) clearTimeout(this._milestoneTimerId);
+
       if (this._progressSprintId) {
         cancelAnimationFrame(this._progressSprintId);
         this._progressSprintId = null;
@@ -742,6 +1071,97 @@ export default {
         clearInterval(this._hintTimerId);
         this._hintTimerId = null;
       }
+
+      if (this._tipTimerId) {
+        clearInterval(this._tipTimerId);
+        this._tipTimerId = null;
+      }
+
+      if (this._cheerTimerId) {
+        clearTimeout(this._cheerTimerId);
+        this._cheerTimerId = null;
+      }
+
+      if (this._milestoneTimerId) {
+        clearTimeout(this._milestoneTimerId);
+        this._milestoneTimerId = null;
+      }
+    },
+
+    // =========================================================
+    //  思考流：reason_content 实时上屏
+    //  流式回调可能每几十毫秒推一次，这里合并到 ~80ms 一帧，
+    //  同时只保留尾部一段文字，避免长推理把 DOM 撑爆。
+    // =========================================================
+    _normalizeReason(raw) {
+      if (raw === undefined || raw === null) return "";
+      return String(raw)
+        .replace(/\r\n?/g, "\n")
+        .replace(/\u0000/g, "")
+        .replace(/\n{3,}/g, "\n\n");
+    },
+
+    _resetReasonView() {
+      if (this._reasonFlushId) {
+        clearTimeout(this._reasonFlushId);
+        this._reasonFlushId = null;
+      }
+      if (this._reasonIdleId) {
+        clearTimeout(this._reasonIdleId);
+        this._reasonIdleId = null;
+      }
+      this.reasonText = "";
+      this.reasonCount = 0;
+      this.reasonLive = false;
+      this._reasonRaw = "";
+      this._reasonFollow = true;
+    },
+
+    _reasonTail(text) {
+      const limit = 1600;
+      if (text.length <= limit) return text;
+      // 只留结尾：等待的人看的是「它现在想到哪」
+      return "…" + text.slice(-limit);
+    },
+
+    _syncReason(raw, initial) {
+      if (this._destroyed) return;
+      const text = this._normalizeReason(raw);
+      if (text === this._reasonRaw) return;
+      this._reasonRaw = text;
+
+      if (!initial) {
+        // 有新内容就保持「思考中」；停 0.9 秒后收掉光标
+        this.reasonLive = true;
+        if (this._reasonIdleId) clearTimeout(this._reasonIdleId);
+        this._reasonIdleId = setTimeout(() => {
+          this._reasonIdleId = null;
+          if (!this._destroyed) this.reasonLive = false;
+        }, 900);
+      }
+
+      if (this._reasonFlushId) return;
+      this._reasonFlushId = setTimeout(() => {
+        this._reasonFlushId = null;
+        if (this._destroyed) return;
+        this.reasonText = this._reasonTail(this._reasonRaw);
+        this.reasonCount = this._reasonRaw.length;
+        if (this._reasonFollow) this.$nextTick(this._scrollReasonToEnd);
+      }, 80);
+    },
+
+    _scrollReasonToEnd() {
+      const el = this.$refs.reasonBox;
+      if (!el) return;
+      el.scrollTop = el.scrollHeight;
+    },
+
+    onReasonScroll() {
+      const el = this.$refs.reasonBox;
+      if (!el) return;
+      const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
+      // 用户往上翻着看时不抢滚动位置，回到底部附近再恢复自动跟随
+      this._reasonFollow = distance <= 24;
     },
 
     // =========================================================
@@ -784,6 +1204,9 @@ export default {
       // 进度 & hint 定时器
       this._stopProgress();
 
+      // 思考流节流 / 静默定时器
+      this._resetReasonView();
+
       // 打字机
       if (this._typewriterId) {
         cancelAnimationFrame(this._typewriterId);
@@ -809,8 +1232,24 @@ export default {
       this.currentPos = 0;
       this.result = "";
       this.progress = 0;
-      this.dynamicHintIndex = 0;
-      this._geoTick = 0;
+      this.hintText = "";
+      this.tip = { tag: "小技巧", text: "" };
+      this.tipStep = 0;
+      this.milestone = null;
+      this.longWaiting = false;
+      this.elapsedSeconds = 0;
+      this.cheerText = "";
+      this.cheerCount = 0;
+      this.reasonContent = "";
+      this.reason_content = "";
+      this._resetReasonView();
+      this._finishing = false;
+      this._hintBag = null;
+      this._hintBagKey = "";
+      this._tipOrder = null;
+      this._tipCursor = 0;
+      this._cheerBag = null;
+      this._milestoneCursor = 0;
       this._geoTick = 0;
       this._drawSkipCounter = 0;
     },
@@ -1179,12 +1618,13 @@ export default {
 
 .aigcvis-stage {
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .aigcvis-svg {
-  width: 72%;
-  max-width: 580px;
+  width: 88%;
+  max-width: 560px;
+  max-height: calc(100% - 180px);
   height: auto;
   filter: drop-shadow(0 4px 28px rgba(124, 58, 237, 0.12));
 }
@@ -1390,95 +1830,15 @@ export default {
   100% { opacity: 0; stroke-dashoffset: -20; }
 }
 
-.aigcvis-hint {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 18px;
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(8px);
-  border: 1px solid rgba(124, 58, 237, 0.16);
-  border-radius: 22px;
-  box-shadow: 0 2px 12px rgba(124, 58, 237, 0.1);
-  animation: hintPulse 3s ease-in-out infinite;
+.hint-swap-enter-active {
+  transition: opacity 0.3s ease, transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
 }
-
-@keyframes hintPulse {
-  0%, 100% { box-shadow: 0 2px 12px rgba(124, 58, 237, 0.1); }
-  50% { box-shadow: 0 2px 22px rgba(217, 70, 239, 0.22); }
-}
-
-.aigcvis-hint-icon {
-  font-family: "JetBrains Mono", monospace;
-  font-size: 14px;
-  background: linear-gradient(90deg, #7c3aed, #d946ef);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  letter-spacing: 0.05em;
-}
-
-.aigcvis-hint-phase {
-  font-size: 11px;
-  font-weight: 600;
-  color: #fff;
-  background: linear-gradient(135deg, #7c3aed, #d946ef);
-  padding: 3px 10px;
-  border-radius: 10px;
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(124, 58, 237, 0.3);
-}
-
-.aigcvis-hint-text {
-  font-size: 13px;
-  font-weight: 500;
-  color: #5b4b8a;
-  letter-spacing: 0.02em;
-  display: inline-block;
-  min-width: 180px;
-}
-
-.aigcvis-hint-percent {
-  font-family: "JetBrains Mono", "Fira Code", monospace;
-  font-size: 12px;
-  font-weight: 700;
-  color: #7c3aed;
-  min-width: 38px;
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-  background: linear-gradient(90deg, #7c3aed, #d946ef);
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-}
-
-.aigcvis-hint-dots {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.aigcvis-hint-dots i {
-  display: block;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #7c3aed, #d946ef);
-  animation: hintDotBounce 1.4s ease-in-out infinite;
-}
-
-.aigcvis-hint-dots i:nth-child(2) { animation-delay: 0.2s; }
-.aigcvis-hint-dots i:nth-child(3) { animation-delay: 0.4s; }
-
-@keyframes hintDotBounce {
-  0%, 60%, 100% { transform: translateY(0); opacity: 0.4; }
-  30% { transform: translateY(-6px); opacity: 1; }
-}
-
-.hint-swap-enter-active,
 .hint-swap-leave-active {
-  transition: opacity 0.3s ease, transform 0.3s ease;
+  transition: opacity 0.16s ease;
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
 }
 .hint-swap-enter-from {
   opacity: 0;
@@ -1486,10 +1846,51 @@ export default {
 }
 .hint-swap-leave-to {
   opacity: 0;
-  transform: translateY(-6px);
 }
-.hint-swap-leave-active {
+
+/* 小贴士 / 底部一行文案的切换：只淡入淡出，句子长短变化时不跳位 */
+.tip-swap-enter-active {
+  transition: opacity 0.26s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tip-swap-leave-active {
+  transition: opacity 0.14s ease;
   position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-start;
+}
+.tip-swap-enter-from {
+  opacity: 0;
+  transform: translateY(4px);
+}
+.tip-swap-leave-to {
+  opacity: 0;
+}
+
+.milestone-pop-enter-active {
+  transition: opacity 0.24s ease,
+    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.milestone-pop-leave-active {
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.milestone-pop-enter-from {
+  opacity: 0;
+  transform: translate(-50%, -12px) scale(0.94);
+}
+.milestone-pop-leave-to {
+  opacity: 0;
+  transform: translate(-50%, -6px) scale(0.98);
+}
+
+.cheer-in-enter-active,
+.cheer-in-leave-active {
+  transition: opacity 0.24s ease, transform 0.24s ease;
+}
+.cheer-in-enter-from,
+.cheer-in-leave-to {
+  opacity: 0;
+  transform: translateY(3px);
 }
 
 .aigcvis-progressbar {
@@ -1712,29 +2113,43 @@ export default {
 }
 
 .aigcvis-hint {
-  max-width: min(760px, calc(100% - 40px));
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 10px;
-  padding: 10px 15px;
+  width: min(560px, calc(100% - 36px));
+  max-width: min(560px, calc(100% - 36px));
+  display: block;
+  padding: 0;
   background: #ffffff;
   border: 1px solid var(--gds-border);
+  border-left: 4px solid var(--gds-blue);
   border-radius: 0;
-  box-shadow: none;
+  box-shadow: 0 2px 0 rgba(11, 12, 12, 0.06);
   backdrop-filter: none;
-  animation: none;
+  text-align: left;
+  transition: border-left-color 0.5s ease;
 }
 
-.aigcvis-hint-icon {
-  font-family: var(--gds-font);
-  font-size: 1rem;
-  color: var(--gds-secondary);
-  background: none;
-  -webkit-text-fill-color: currentColor;
+/* 进入生成阶段换成 GDS green；超长等待退回黑色，像状态灯 */
+.aigcvis-hint.is-generating {
+  border-left-color: var(--gds-green);
+}
+
+.aigcvis-hint.is-long {
+  border-left-color: var(--gds-black);
+}
+
+.aigcvis-hint-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 12px 14px 8px;
 }
 
 .aigcvis-hint-phase {
-  padding: 2px 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 4px 10px;
   border-radius: 0;
   background: var(--gds-black);
   color: #ffffff;
@@ -1742,7 +2157,22 @@ export default {
   font-size: 1rem;
   font-weight: 700;
   letter-spacing: 0.02em;
+  white-space: nowrap;
   box-shadow: none;
+}
+
+.aigcvis-hint-phase-icon {
+  font-size: 0.95em;
+  line-height: 1;
+}
+
+.aigcvis-hint-say {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 120px;
+  min-width: 0;
+  min-height: 1.6em;
 }
 
 .aigcvis-hint-text {
@@ -1750,23 +2180,291 @@ export default {
   color: var(--gds-black);
   font-size: 1.1875rem;
   font-weight: 400;
+  line-height: 1.4;
   letter-spacing: 0;
 }
 
-.aigcvis-hint-percent {
-  min-width: 44px;
-  color: var(--gds-black);
-  font-family: var(--gds-font);
-  font-size: 1rem;
-  font-weight: 700;
-  background: none;
-  -webkit-text-fill-color: currentColor;
+/* 光标：让轮播文案读起来像「正在写」，跟着最后一个字走 */
+.aigcvis-hint-text::after {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 0.92em;
+  margin-left: 6px;
+  vertical-align: -0.1em;
+  background: var(--gds-black);
+  animation: caretSteady 1.1s steps(1, end) infinite;
 }
 
-.aigcvis-hint-dots i {
-  background: var(--gds-blue);
+@keyframes caretSteady {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0; }
+}
+
+.aigcvis-hint-percent {
+  flex: 0 0 auto;
+  min-width: 0;
+  margin-left: auto;
+  color: var(--gds-black);
+  font-family: var(--gds-font);
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  text-align: right;
+}
+
+.aigcvis-hint-percent i {
+  margin-left: 1px;
+  font-size: 0.68em;
+  font-style: normal;
+  font-weight: 600;
+  color: var(--gds-secondary);
+}
+
+/* 第二行：等待时轮换的小贴士，给用户一件「可以读」的事 */
+.aigcvis-hint-tip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 8px 14px;
+  border-top: 1px solid var(--gds-border);
+  background: var(--gds-grey);
+}
+
+.aigcvis-tip-tag {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--gds-secondary);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.aigcvis-tip-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.aigcvis-tip-text {
+  font-size: 1rem;
+  line-height: 1.5;
+  color: var(--gds-black);
+}
+
+.aigcvis-tip-count {
+  flex: 0 0 auto;
+  font-size: 0.875rem;
+  color: var(--gds-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* 「小技巧 · 2/12」读成一条标签，而不是两个并列信息 */
+.aigcvis-tip-count::before {
+  content: "· ";
+}
+
+/* 第二行的思考态：模型推理（reason_content）逐字铺开，
+   有内容时顶替轮播小贴士，让等待的人看到「它现在想到哪」 */
+.aigcvis-reason {
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--gds-border);
+  background: #ffffff;
+}
+
+.aigcvis-reason-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  color: var(--gds-secondary);
+  font-size: 0.875rem;
+  line-height: 1.4;
+}
+
+.aigcvis-reason-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  background: var(--gds-border);
+}
+
+/* 还在出字时用生成中的 GDS green，停了退回灰，读起来像一盏状态灯 */
+.aigcvis-reason.is-live .aigcvis-reason-dot {
+  background: var(--gds-green);
+  animation: reasonBlink 1s steps(1, end) infinite;
+}
+
+@keyframes reasonBlink {
+  0%, 60% { opacity: 1; }
+  61%, 100% { opacity: 0.35; }
+}
+
+.aigcvis-reason-label {
+  color: var(--gds-black);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.aigcvis-reason-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.aigcvis-reason-body {
+  max-height: 88px;
+  overflow-y: auto;
+  padding-right: 6px;
+  color: var(--gds-black);
+  font-size: 1rem;
+  line-height: 1.55;
+  text-align: left;
+  white-space: pre-wrap;
+  word-break: break-word;
+  scrollbar-width: thin;
+  scrollbar-color: var(--gds-border) transparent;
+  /* 等待面板整体 pointer-events: none，这里放开才能上翻阅读 */
+  pointer-events: auto;
+}
+
+.aigcvis-reason-body::-webkit-scrollbar {
+  width: 4px;
+}
+
+.aigcvis-reason-body::-webkit-scrollbar-thumb {
+  background: var(--gds-border);
+}
+
+.aigcvis-reason-caret {
+  display: inline-block;
+  width: 7px;
+  height: 0.95em;
+  margin-left: 4px;
+  vertical-align: -0.12em;
+  background: var(--gds-black);
+  animation: caretSteady 1.1s steps(1, end) infinite;
+}
+
+/* 第三行：等待时长 + 「给 AI 加油」 */
+.aigcvis-hint-meta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px 10px;
+}
+
+.aigcvis-meta-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.aigcvis-meta-text {
+  color: var(--gds-secondary);
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.aigcvis-cheer-say {
+  color: var(--gds-black);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.aigcvis-cheer {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding: 4px 9px;
+  border: 1px solid var(--gds-black);
+  border-bottom-width: 2px;
   border-radius: 0;
-  animation: none;
+  background: #ffffff;
+  color: var(--gds-black);
+  font-family: var(--gds-font);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: background 0.15s ease;
+}
+
+.aigcvis-cheer:hover {
+  background: var(--gds-grey);
+}
+
+.aigcvis-cheer:active {
+  border-bottom-width: 1px;
+  transform: translateY(1px);
+}
+
+.aigcvis-cheer:focus-visible {
+  outline: 3px solid var(--gds-yellow);
+  outline-offset: 0;
+  background: var(--gds-yellow);
+}
+
+.aigcvis-cheer-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  background: var(--gds-black);
+  color: #ffffff;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  animation: cheerBump 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes cheerBump {
+  0% { transform: scale(0.6); }
+  60% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+
+/* 进度节点的奖励条：GDS 黄，唯一的亮色，只在这种时刻出现 */
+.aigcvis-milestone {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 32px);
+  padding: 5px 12px;
+  border: 1px solid var(--gds-black);
+  background: var(--gds-yellow);
+  color: var(--gds-black);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+  box-shadow: 3px 3px 0 rgba(11, 12, 12, 0.16);
+  transform: translateX(-50%);
+}
+
+.aigcvis-milestone-pct {
+  font-size: 0.875rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.68;
 }
 
 .aigcvis-core-percent {
@@ -1785,15 +2483,86 @@ export default {
   border-radius: 0;
 }
 
+/* 25/50/75 三道刻度，让进度条看起来是「量出来的」而非装饰 */
+.aigcvis-progressbar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background-image: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.9) 0,
+    rgba(255, 255, 255, 0.9) 1px,
+    transparent 1px
+  );
+  background-size: 25% 100%;
+}
+
 .aigcvis-progressbar-fill {
   background: var(--gds-blue);
   border-radius: 0;
   box-shadow: none;
   animation: none;
+  transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .aigcvis-progressbar-shimmer {
   display: none;
+}
+
+@media (max-width: 560px) {
+  .aigcvis-hint-head {
+    gap: 4px 8px;
+    padding: 10px 12px 6px;
+  }
+
+  /* 手机上正文单独占一行，别和阶段标签抢宽度 */
+  .aigcvis-hint-say {
+    flex: 1 1 100%;
+    order: 3;
+  }
+
+  .aigcvis-hint-tip {
+    gap: 2px 8px;
+    padding: 8px 12px;
+  }
+
+  /* 手机上贴士正文也单独占一行，别挤在标签右边 */
+  .aigcvis-tip-wrap {
+    flex: 1 1 100%;
+  }
+
+  /* 思考流在窄屏收短一点，别把阶段行和等待时长挤出面板 */
+  .aigcvis-reason {
+    padding: 8px 12px;
+  }
+
+  .aigcvis-reason-body {
+    max-height: 72px;
+    font-size: 0.9375rem;
+  }
+
+  .aigcvis-hint-meta {
+    gap: 8px;
+    padding: 6px 12px 10px;
+  }
+
+  .aigcvis-meta-text,
+  .aigcvis-cheer-say {
+    font-size: 0.8125rem;
+  }
+
+  .aigcvis-hint-percent {
+    font-size: 1.25rem;
+  }
+
+  .aigcvis-milestone {
+    top: 10px;
+    gap: 6px;
+    padding: 4px 9px;
+    font-size: 0.875rem;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

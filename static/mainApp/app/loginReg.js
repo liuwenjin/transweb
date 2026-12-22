@@ -34,17 +34,31 @@ transweb_loginReg({
         }, 1000);
       }
     },
+    normalizeAccountValue: function (value) {
+      var str = String(value == null ? "" : value).trim();
+      // 邮箱统一转小写，手机号保持数字串，保证与 Google 登录 / 邮箱验证码登录
+      // 使用同一个 account 键（否则大小写不同会落到两个账号）。
+      return str.indexOf("@") !== -1 ? str.toLowerCase() : str;
+    },
     inputChecker: {
       mobile: function (v) {
         var ret = {
           result: false,
           message: ""
         };
-        if (!v) {
+        var account = String(v == null ? "" : v).trim();
+        if (!account) {
           ret.message = webCpu.messages[lang].phoneErrorTips1
-        } else {
-          // 账号可以是手机号或邮箱，这里只拦截空值，格式交给服务端校验。
+        } else if (
+          /^1[3-9]\d{9}$/.test(account) ||
+          /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(account) ||
+          // 历史账号名（如 liuwenjin / transweb）仍允许走验证码框；这类账号
+          // 通常没有手机号 / 邮箱，登录时直接填写管理员提供的万能验证码。
+          /^[A-Za-z][A-Za-z0-9_.-]{1,63}$/.test(account)
+        ) {
           ret.result = true;
+        } else {
+          ret.message = webCpu.messages[lang].phoneErrorTips
         }
         return ret;
       },
@@ -53,13 +67,16 @@ transweb_loginReg({
           result: false,
           message: webCpu.messages[lang].codeErrorTips1
         };
-        if (!v) {
+        var code = String(v == null ? "" : v).trim();
+        if (!code) {
           ret.message = webCpu.messages[lang].codeErrorTips
-        } else {
-          var reg = /^[0-9]{6}$/;
-          if (reg.test(v)) {
-            ret.result = true;
-          }
+        } else if (
+          /^[0-9]{6}$/.test(code) ||
+          // 管理员「万能验证」不是 6 位数字（例如 liuwenjin$transweb），也要通过
+          // 前端格式校验；是否有效仍由服务端 /user/check 判断。
+          (code.length >= 4 && code.length <= 128 && /[^0-9]/.test(code))
+        ) {
+          ret.result = true;
         }
         return ret;
       },
@@ -80,7 +97,13 @@ transweb_loginReg({
       }
     },
     recordValid: function (index, ret) {
-      var current = $(this.container).find("[aria-selected='true']").attr("aria-controls");
+      // 可见的「微信 / 验证码」tab 也有 aria-selected，不能按 aria-selected 找表单；
+      // 始终使用隐藏的 .loginModeTabs > .nav-link.active 的 aria-controls。
+      var current =
+        $(this.container).find(".loginModeTabs .nav-link.active").attr("aria-controls") ||
+        "numberLogin";
+      if (!this.data.isValid) this.data.isValid = {};
+      if (!this.data.isValid[current]) this.data.isValid[current] = [0, 0];
       this.data.isValid[current][index] = ret;
     },
     checkInput: function (input, type) {
@@ -127,6 +150,7 @@ transweb_loginReg({
           var id = t.attr("aria-controls");
           var selector = $(cc).find("#" + id).find("input");
           var tArr = [selector.eq(0).val(), selector.eq(1).val()];
+          tArr[0] = tt.normalizeAccountValue(tArr[0]);
           if (tArr[0]) {
             var query = {
               number: tArr[0]
@@ -139,9 +163,19 @@ transweb_loginReg({
                 });
                 dd.timerout = 2;
                 return false;
-              } else {
-                dd.timerout = 180;
               }
+              if (d.ret === 0 && tt.vueItem) {
+                // 发送成功后的正向反馈：前端此前只有失败提示，成功时按钮直接进入
+                // 180 秒倒计时，用户不确定验证码是否已经发出。
+                tt.vueItem.$message({
+                  type: "success",
+                  message:
+                    lang === "en"
+                      ? "Verification code sent. Please check your inbox."
+                      : "验证码已发送，请查收"
+                });
+              }
+              dd.timerout = 180;
             });
             dd.sendSMS = false;
             $(cc).find(".gettingCodetips").show();
@@ -205,6 +239,8 @@ transweb_loginReg({
           var id = t.attr("aria-controls");
           var selector = $(cc).find("#" + id).find("input");
           var tArr = [selector.eq(0).val(), selector.eq(1).val()];
+          tArr[0] = tt.normalizeAccountValue(tArr[0]);
+          tArr[1] = String(tArr[1] == null ? "" : tArr[1]).trim();
           if (!tArr[0] || !tArr[1]) {
             if (tt.vueItem) {
               tt.vueItem.$message({

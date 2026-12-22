@@ -1,0 +1,56 @@
+{
+  "id": "tver_quarterly_report_2",
+  "toolId": "tool_quarterly_report",
+  "versionNumber": 2,
+  "parentVersionId": "tver_quarterly_report_1",
+  "changeSummary": "改为更克制的深蓝封面，保留全部图表。",
+  "manifest": {
+    "whenToUse": "当用户要基于季度经营数据生成一页式在线汇报幻灯片时使用，输出更克制的深蓝视觉风格。",
+    "whenNotToUse": ["用户只需要纯文本总结或本地 .pptx 文件时不要使用。"],
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "quarter": {
+          "type": "string",
+          "description": "季度，例如 2026 Q4。"
+        },
+        "metrics": {
+          "type": "array",
+          "description": "指标名称、数值和单位的列表。"
+        },
+        "audience": {
+          "type": "string",
+          "description": "汇报对象。"
+        }
+      },
+      "required": ["quarter", "metrics"],
+      "additionalProperties": false
+    },
+    "output": {
+      "kind": "web_page",
+      "description": "可在线预览、可分享的季度汇报页面，同时保存为一份作品。"
+    },
+    "examples": [
+      {
+        "title": "Q4 经营汇报",
+        "input": {
+          "quarter": "2026 Q4",
+          "metrics": [
+            { "name": "收入", "value": 1280, "unit": "万元" }
+          ]
+        }
+      }
+    ]
+  },
+  "validation": {
+    "status": "not_run",
+    "checks": []
+  },
+  "contentHash": "2222222222222222222222222222222222222222222222222222222222222222",
+  "createdAt": "2026-12-22T02:30:00Z",
+  "createdBy": {
+    "type": "ai_skill",
+    "id": "skill_transweb_ai",
+    "label": "TransWeb 应用助手"
+  }
+}

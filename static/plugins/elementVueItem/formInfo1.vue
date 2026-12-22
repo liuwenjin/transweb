@@ -564,17 +564,17 @@ export default {
   padding: 5px 0px;
 }
 
-.FormInfoArea :deep(.el-form-item__content) .input-new-tag {
+.FormInfoArea .el-form-item__content .input-new-tag {
   display: inline-block;
   margin-left: 10px;
   width: auto !important;
 }
 
-.FormInfoArea :deep(.el-select__tags) {
+.FormInfoArea .el-select__tags {
   width: auto !important;
 }
 
-:deep(.el-form-item__content) {
+.el-form-item__content {
   display: inline-block;
 }
 
@@ -592,31 +592,31 @@ export default {
   content: "" !important;
 }
 
-.FormInfoArea :deep(.el-form-item) {
+.FormInfoArea .el-form-item {
   margin-bottom: 5px !important;
 }
 
-.FormInfoArea :deep(.el-form-item__content) .button-new-tag {
+.FormInfoArea .el-form-item__content .button-new-tag {
   margin-left: 10px;
 }
 
-.FormInfoArea :deep(.el-form-item__content) > label,
-.FormInfoArea :deep(.el-form-item__content) > label > span > div {
+.FormInfoArea .el-form-item__content > label,
+.FormInfoArea .el-form-item__content > label > span > div {
   width: 100%;
 }
 
-.FormInfoArea :deep(.el-form-item__content) > label.el-checkbox {
+.FormInfoArea .el-form-item__content > label.el-checkbox {
   width: auto;
   margin-right: 15px;
 }
 
-:deep(.el-form-item__content) {
+.el-form-item__content {
   padding-right: 20px;
   padding-top: 1px;
   padding-bottom: 3px;
 }
 
-:deep(.el-input__inner),
+.el-input__inner,
 .el-input-number {
   width: 100%;
 }

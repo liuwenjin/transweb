@@ -8,7 +8,6 @@ const { configFile } = require("../custom/configFile.js");
 let path = require("path");
 let mime = require("mime");
 let mmh3 = require("murmurhash3js");
-const nodemailer = require("nodemailer");
 const fs = require("fs");
 let t = path.resolve(__dirname, ".");
 let cPath = configFile("common.js");
@@ -109,6 +108,50 @@ function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+// 作品记录默认公开分享：只有显式传 false / "false" / 0 才关闭。
+// 生成记录（aiStreamRequest / aiGatewayRequest）与版本存档（putQuestionData）
+// 必须共用同一口径，否则同一份结果会出现「生成记录已分享、版本记录未分享」。
+function normalizeQuestionShare(value) {
+  if (
+    value === false ||
+    value === "false" ||
+    value === 0 ||
+    value === "0"
+  ) {
+    return "false";
+  }
+  return "true";
+}
+
+// recordId 只接受合法的 ObjectId：生成记录与首次版本记录用它作为同一个 _id，
+// 非法值一律忽略，避免把任意字符串写进 _id。
+function normalizeQuestionRecordId(value) {
+  if (!value) return null;
+  if (value instanceof ObjectId) return value;
+  const text = String(value);
+  return /^[0-9a-fA-F]{24}$/.test(text) ? new ObjectId(text) : null;
+}
+
+// questionData 内容去重键：同一账号、同一文档、同一内容只保留一条记录。
+function makeQuestionRecordKey(item) {
+  return `${item.folderName}::${item.documentId}::${item.versionId}`;
+}
+
+// 并发写入同一个内容时，后到的 insertMany 会命中唯一索引 / duplicate key；
+// 这属于「已经存在」而不是失败。
+function isQuestionDuplicateKey(err) {
+  if (!err) return false;
+  if (err.code === 11000 || err.code === 11001) return true;
+  const writeErrors =
+    err.writeErrors || (err.result && err.result.writeErrors) || [];
+  return (
+    Array.isArray(writeErrors) &&
+    writeErrors.some(
+      (item) => item && (item.code === 11000 || item.code === 11001)
+    )
+  );
+}
+
 // 文档访问权限级别（与 common.js 中 documentAccess 配置对应）
 const DOCUMENT_ACCESS_LEVELS = ["public", "login", "owner"];
 
@@ -120,16 +163,102 @@ function resolveDocumentAccess(tableName) {
   return DOCUMENT_ACCESS_LEVELS.indexOf(level) !== -1 ? level : "public";
 }
 
-let transporter = nodemailer.createTransport({
-  host: "smtp.163.com",
-  port: 465,         // 163 建议使用 465 端口
-  secure: true,      // 465 端口需设置为 true
-  auth: {
-    user: "neilking@163.com", // 你的 163 邮箱账号
-    pass: "CUg7naGKbKT8vyLP",       // 刚才获取的 16 位授权码（不是登录密码！）
-  },
-});
+// questionData 默认只返回作品记录。
+// 工具调用记录带 recordType: "toolCall"（早期记录只有 type: "aigcTool"），
+// 需要显式查询（条件里指定 recordType 或传 includeTools=true）才返回，
+// 避免混进历史记录 / 作品列表。
+function applyQuestionDataRecordFilter(query, req, table) {
+  if (table !== "questionData" || !query || typeof query !== "object") {
+    return query;
+  }
+  const includeTools =
+    String((req && req.query && req.query.includeTools) || "") === "true";
+  if (includeTools) return query;
+  if (Object.prototype.hasOwnProperty.call(query, "recordType")) {
+    // 显式查工具记录时不能再排除 aigcTool；其他显式 recordType 仍排除早期工具记录。
+    if (
+      query.recordType !== "toolCall" &&
+      !Object.prototype.hasOwnProperty.call(query, "type")
+    ) {
+      query.type = { $ne: "aigcTool" };
+    }
+    return query;
+  }
+  query.recordType = { $ne: "toolCall" };
+  // 兼容早期工具调用记录：当时只写了 type: "aigcTool"。
+  if (!Object.prototype.hasOwnProperty.call(query, "type")) {
+    query.type = { $ne: "aigcTool" };
+  }
+  return query;
+}
 
+// 历史记录列表只需要结果摘要，不应把完整 result 传给浏览器。
+// 这里按字符截断，兼容 string / object / number 等历史数据；仅在 preview=1 时使用。
+function makeResultPreview(value, length) {
+  const max = Math.min(Math.max(Number(length) || 240, 20), 2000);
+  let text = "";
+  if (typeof value === "string") {
+    text = value;
+  } else if (value !== undefined && value !== null) {
+    try {
+      text = JSON.stringify(value) || String(value);
+    } catch (e) {
+      text = String(value);
+    }
+  }
+  if (text.length > max) {
+    text = text.slice(0, max) + "…";
+  }
+  return text;
+}
+
+// 热度去重用的登录用户标识：优先 folderName，缺省时回退账号；未登录返回空字符串。
+function getHeatUserId(req) {
+  const sessionData = (req && req.session && req.session.data) || {};
+  const id =
+    sessionData.folderName !== undefined &&
+      sessionData.folderName !== null &&
+      sessionData.folderName !== ""
+      ? sessionData.folderName
+      : sessionData.account;
+  return id !== undefined && id !== null && id !== ""
+    ? String(id)
+    : "";
+}
+
+// 热度计数：
+// - viewCount / usageCount 不做去重，每次请求都累加；
+// - 登录用户额外写入 userField 数组去重，用于统计「登录用户数」。
+// 返回 { count: 最新总热度, userCount: 去重登录用户数 }。
+async function bumpHeatCount(collection, targetFilter, countField, userField, userId) {
+  const update = { $inc: { [countField]: 1 } };
+  if (userId) {
+    update.$addToSet = { [userField]: userId };
+  }
+
+  try {
+    await collection.updateOne(targetFilter, update);
+  } catch (err) {
+    if (!userId) {
+      throw err;
+    }
+    // 历史数据中的用户数组字段异常时，仍保证总热度正常累加。
+    await collection.updateOne(targetFilter, { $inc: { [countField]: 1 } });
+  }
+
+  const fresh = await collection.findOne(targetFilter, {
+    projection: { [countField]: 1, [userField]: 1 },
+  });
+  return {
+    count: Number(fresh && fresh[countField]) || 0,
+    userCount: Array.isArray(fresh && fresh[userField])
+      ? fresh[userField].length
+      : 0,
+  };
+}
+
+let MailTool = require("../custom/MailTool.js");
+let transporter = MailTool.transporter;
 function upateTokenData(account, d, olderToken) {
   let logined = new ConfigObject(loginedPath);
   logined.data = logined.data || {};
@@ -284,6 +413,7 @@ let data = {
           after,
           debug = "false",
           allowDiskUse = "true",
+          countView = "true",
         } = req.query;
 
         const isDebug = debug === "true";
@@ -325,7 +455,29 @@ let data = {
           fields.split(",").forEach((f) => (projection[f.trim()] = 1));
         }
 
-        // ----------- 2. 调用解耦的数据库函数 -----------
+        // ----------- 2. 访问次数统计条件 -----------
+        // 只把「按单一 _id 查询一条记录」视为一次访问，避免列表查询、$in 批量查询误计数。
+        // countView=false 供只读获取计数使用（如生成海报），不会重复累加。
+        const conditionKeys = Object.keys(conditionObj);
+        const singleIdValue = conditionObj._id;
+        // mongodb 3.x 的 ObjectId._bsontype 为 "ObjectID"，4.x 起为 "ObjectId"，两种都需兼容。
+        const isSingleIdValue =
+          typeof singleIdValue === "string" ||
+          typeof singleIdValue === "number" ||
+          singleIdValue instanceof ObjectId ||
+          (singleIdValue &&
+            (singleIdValue._bsontype === "ObjectID" ||
+              singleIdValue._bsontype === "ObjectId"));
+        const isSingleIdQuery =
+          !after && conditionKeys.length === 1 && isSingleIdValue;
+        const shouldCountView = isSingleIdQuery && countView !== "false";
+
+        // 列表查询默认只返回作品；按 _id 单条读取仍允许直接取工具调用记录。
+        if (!isSingleIdQuery) {
+          conditionObj = applyQuestionDataRecordFilter(conditionObj, req, table);
+        }
+
+        // ----------- 3. 调用解耦的数据库函数 -----------
         const database = db.db(dbInfo.database);
         const { list, total, explainInfo, current, size } = await WebTool.objectTool.fetchQuestionData(
           {
@@ -344,12 +496,50 @@ let data = {
           }
         );
 
-        // ----------- 3. 业务逻辑过滤 -----------
-        const filteredData = list.filter(
-          (item) => item.isShare === "true" || item.folderName === sessionData.folderName
-        );
+        // ----------- 4. 业务逻辑过滤 -----------
+        // 兼容历史数据中的布尔值 isShare（新写入默认统一为字符串 "true"）。
+        // folderName 做字符串比较，兼容账号侧数字/字符串类型不一致的历史数据。
+        const sessionFolderName = sessionData.folderName;
+        const hasSessionFolder =
+          sessionFolderName !== undefined &&
+          sessionFolderName !== null &&
+          sessionFolderName !== "";
+        const isShared = (item) =>
+          item.isShare === "true" ||
+          item.isShare === true ||
+          (hasSessionFolder &&
+            String(item.folderName) === String(sessionFolderName));
 
-        // ----------- 4. 返回响应 -----------
+        const filteredData = list.filter(isShared);
+        // 去重用户列表只用于服务端判断，不返回给客户端；返回其总数 viewUserCount。
+        filteredData.forEach((item) => {
+          item.viewUserCount = Array.isArray(item.viewUsers)
+            ? item.viewUsers.length
+            : 0;
+          delete item.viewUsers;
+        });
+
+        // ----------- 5. 累加访问次数 -----------
+        // viewCount 每次请求都累加，不做去重；viewUserCount 为去重后的登录用户数。
+        if (shouldCountView && filteredData.length === 1) {
+          const target = filteredData[0];
+          try {
+            const heat = await bumpHeatCount(
+              database.collection(table),
+              { _id: target._id },
+              "viewCount",
+              "viewUsers",
+              getHeatUserId(req)
+            );
+            target.viewCount = heat.count;
+            target.viewUserCount = heat.userCount;
+          } catch (viewErr) {
+            console.error("❌ 更新访问次数失败:", viewErr);
+            target.viewCount = Number(target.viewCount) || 0;
+          }
+        }
+
+        // ----------- 6. 返回响应 -----------
         res.setHeader("Cache-Control", "no-store");
         return res.json({
           ret: 0,
@@ -405,7 +595,14 @@ let data = {
           after,             // 游标分页起点
           debug,             // 是否返回 explain 信息
           allowDiskUse = "true", // 默认允许磁盘排序，防止内存溢出
+          preview,           // 可选：只返回列表摘要（历史记录等）
+          previewLength,     // 可选：摘要长度，默认 240
         } = req.query;
+
+        // 显式 opt-in，避免影响其他仍需要完整 result 的调用方。
+        const previewRequested =
+          table === "questionData" &&
+          (String(preview || "") === "1" || String(preview || "") === "true");
 
         if (!table) {
           return res.status(400).json({ ret: 1, message: "Missing parameter: table" });
@@ -445,6 +642,8 @@ let data = {
         // 权限控制：强制按当前会话 folderName 收敛，不接受客户端 admin 万能口令，
         // 并防止客户端通过嵌套运算符（如 {folderName: {$ne: "x"}}）覆盖租户隔离。
         query = WebTool.mongoTool.sanitizeQuery(query);
+        // 默认只查作品记录，工具调用记录需显式指定 recordType / includeTools。
+        query = applyQuestionDataRecordFilter(query, req, table);
 
         if (table === "pointsBill") {
           query.folderName = String(req.session.data.folderName);
@@ -458,8 +657,19 @@ let data = {
 
         // ----------- 3️⃣ 选择返回字段 -----------
         const projection = {};
-        if (fields) {
-          fields.split(",").forEach((f) => (projection[f.trim()] = 1));
+        const requestedFields = new Set(
+          String(fields || "")
+            .split(",")
+            .map((f) => f.trim())
+            .filter(Boolean)
+        );
+        requestedFields.forEach((f) => (projection[f] = 1));
+
+        // 摘要模式：服务端需要完整 result 来生成 resultPreview，
+        // 但响应里只回传摘要，完整结果仍通过 preview=0 单独获取。
+        if (previewRequested) {
+          projection.result = 1;
+          delete projection.resultPreview;
         }
 
         // ----------- 4️⃣ 排序配置 -----------
@@ -496,30 +706,55 @@ let data = {
           allowDiskUse: allowDiskUse !== "false" // 默认启用磁盘排序
         };
 
-        let cursor;
-        try {
-          cursor = collection
-            .find(query, findOptions)
-            .sort(sortObj)
-            .limit(size);
+        // find 与 count 互不依赖，并行执行，避免串行等待两次数据库往返。
+        // find 的异常先捕获，等 Promise.all 结束后再按原逻辑返回，保持错误语义不变。
+        let findError = null;
+        const findPromise = (async () => {
+          try {
+            let cursor = collection
+              .find(query, findOptions)
+              .sort(sortObj)
+              .limit(size);
 
-          if (!after) cursor.skip(skipCount);
+            if (!after) cursor.skip(skipCount);
 
-          data = await cursor.toArray();
-        } catch (err) {
+            return await cursor.toArray();
+          } catch (err) {
+            findError = err;
+            return [];
+          }
+        })();
+        const countPromise = collection.countDocuments(query).catch(() => 0);
+        const [rows, total] = await Promise.all([findPromise, countPromise]);
+        data = rows;
+
+        if (findError) {
           // ✅ 针对性错误处理
-          if (err.codeName === 'QueryExceededMemoryLimitNoDiskUseAllowed') {
+          if (findError.codeName === 'QueryExceededMemoryLimitNoDiskUseAllowed') {
             console.error("❌ 内存排序超限，建议：1) 添加索引 2) 缩小查询范围 3) 确认 allowDiskUse 已启用");
             return res.status(500).json({
               ret: 1,
               message: "查询数据量过大，请添加排序字段索引或缩小查询范围"
             });
           }
-          throw err;
+          throw findError;
         }
 
-        // ----------- 7️⃣ 统计总数 -----------
-        const total = await collection.countDocuments(query).catch(() => 0);
+        // 摘要模式在服务端完成截断，避免完整 result 进入网络和 DOM。
+        if (previewRequested) {
+          data = data.map((item) => {
+            const next = {
+              ...item,
+              resultPreview: makeResultPreview(item.result, previewLength),
+            };
+            delete next.result;
+            // content 体积通常也很大，列表没有显式请求时一并剔除。
+            if (!requestedFields.has("content")) {
+              delete next.content;
+            }
+            return next;
+          });
+        }
 
         console.log("projection and query", projection, query);
 
@@ -1008,7 +1243,7 @@ let data = {
           tableName,
           versionId,
           {
-            projection: { _id: 1, versionId: 1, _time: 1, result: 1, baseId: 1, documentId: 1 },
+            projection: { _id: 1, versionId: 1, _time: 1, result: 1, baseId: 1, documentId: 1, viewCount: 1 },
             sort: { _time: -1 },
           }
         );
@@ -2641,6 +2876,26 @@ let data = {
           return item;
         });
 
+        // 生成器应用热度：usageCount 每次请求都累加，不做去重；
+        // usageUserCount 为去重后的登录用户数。先更新再返回，count 即本次使用后的最新值。
+        if (result[0]) {
+          try {
+            const heat = await bumpHeatCount(
+              collection,
+              { _id: result[0]._id },
+              "usageCount",
+              "usageUsers",
+              getHeatUserId(req)
+            );
+            result[0].usageCount = Math.max(Number(heat.count) || 0, 1);
+            result[0].usageUserCount = heat.userCount;
+          } catch (heatErr) {
+            console.error("❌ 更新 usageCount 失败:", heatErr);
+            result[0].usageCount = Math.max(Number(result[0].usageCount) || 0, 1);
+            result[0].usageUserCount = Number(result[0].usageUserCount) || 0;
+          }
+        }
+
         WebTool.requestTool.sendData(
           {
             ret: 0,
@@ -2652,25 +2907,7 @@ let data = {
           req,
           res
         );
-
-        if (result[0]) {
-          result[0].usageCount = result[0].usageCount || 0;
-          result[0].usageCount++;
-          WebTool.objectTool.dbUpdate(
-            db,
-            tName,
-            condition,
-            "set",
-            {
-              usageCount: result[0].usageCount,
-            },
-            function () {
-              db.close();
-            }
-          );
-        } else {
-          db.close();
-        }
+        db.close();
       } catch (err) {
         console.error("❌ getDocumentData 查询异常：", err);
         WebTool.requestTool.sendData(
@@ -3096,120 +3333,475 @@ let data = {
   putQuestionData: {
     method: "post",
     dbItem: "visualTool",
-    callback: function (req, res, dbInfo, db) {
-      let data = req.session.data;
-      let admin = req.body.admin;
+    callback: async function (req, res, dbInfo, db) {
+      const data = req.session.data || {};
+      const admin = req.body.admin;
+      const isAdmin =
+        admin === commonData.powerAdmin && commonData.adminSwitch;
 
       const send = (payload) => {
         WebTool.requestTool.sendData(payload, req, res);
       };
 
-      if (!(admin === commonData.powerAdmin && commonData.adminSwitch || (data && data.folderName))) {
+      try {
+        if (!(isAdmin || (data && data.folderName))) {
+          send({
+            ret: 1,
+            message: "记录问题数据失败, 未登录。",
+          });
+          return;
+        }
+
+        let qItem = req.body.questionItem || req.query.questionItem;
+
+        if (!qItem) {
+          send({
+            ret: 1,
+            message: "questionItem参数不可为空。",
+          });
+          return;
+        }
+
+        if (typeof qItem === "string") {
+          try {
+            qItem = JSON.parse(qItem);
+          } catch (e) {
+            send({
+              ret: 1,
+              message: "数据格式不正确。",
+            });
+            return;
+          }
+        }
+
+        const dbItem = db.db(dbInfo.dbName);
+        const tObject = dbItem.collection("questionData");
+        const sessionFolder = data.folderName;
+        const hUrl = req.get("referer");
+        const id = WebTool.objectTool.urlQuery(hUrl, "id");
+
+        const tData = (Array.isArray(qItem) ? qItem : [qItem]).map((item) => {
+          const resultStr =
+            typeof item.result === "string"
+              ? item.result
+              : JSON.stringify(item.result || "");
+
+          const versionId = mmh3.x64.hash128(resultStr, 31);
+          const baseId =
+            item.baseId && item.baseId.length !== 32
+              ? mmh3.x64.hash128(item.baseId, 31)
+              : item.baseId;
+
+          return {
+            ...item,
+            result: resultStr,
+            _time: Date.now(),
+            account: item.account || data.account,
+            folderName: sessionFolder,
+            documentId: item.documentId || id || "",
+            versionId,
+            baseId,
+            isShare: normalizeQuestionShare(item.isShare),
+          };
+        });
+
+        console.log("tData after processing:", tData);
+
+        const responseData = [];
+        const pendingList = [];
+        const handledIds = new Set();
+
+        // ── 1. 首次版本记录并回生成记录 ─────────────────────────────
+        // aiStreamRequest / aiGatewayRequest 已经预分配了 recordId，作为生成记录的 _id。
+        // 版本存档也带同一个 recordId 时，两者写同一个 _id：先到者创建，后到者补字段，
+        // 从而不会再出现「生成记录 + 版本记录」两份相同结果。
+        for (const item of tData) {
+          const recordId = normalizeQuestionRecordId(item.recordId);
+
+          if (!recordId || handledIds.has(String(recordId))) {
+            // 非法 recordId 不落库，避免把任意字符串写进记录。
+            if (!recordId) delete item.recordId;
+            pendingList.push(item);
+            continue;
+          }
+
+          handledIds.add(String(recordId));
+
+          const existing = await tObject.findOne({ _id: recordId });
+          const isToolRecord =
+            existing &&
+            (existing.recordType === "toolCall" ||
+              existing.type === "aigcTool");
+          const owned =
+            !existing ||
+            (!isToolRecord &&
+              (isAdmin ||
+                String(existing.folderName || "") ===
+                  String(sessionFolder || "")));
+
+          if (!owned) {
+            // 不属于当前账号：不覆盖他人记录，按普通版本记录写入。
+            delete item.recordId;
+            pendingList.push(item);
+            continue;
+          }
+
+          const insertFields = { ...item };
+          delete insertFields._id;
+          // $set 与 $setOnInsert 不能包含相同字段。
+          delete insertFields.result;
+          delete insertFields.versionId;
+          delete insertFields.isShare;
+
+          const updateDoc = {
+            // 内容以版本存档为准；显式关闭分享（--no-share）也要在这里生效。
+            $set: {
+              result: item.result,
+              versionId: item.versionId,
+              isShare: item.isShare,
+            },
+            $setOnInsert: insertFields,
+          };
+
+          try {
+            await tObject.updateOne({ _id: recordId }, updateDoc, {
+              upsert: true,
+            });
+          } catch (upsertErr) {
+            // 极窄的并发窗口：findOne 之后生成记录刚好插入，upsert 命中 duplicate key。
+            // 此时记录已存在，去掉 upsert 再更新一次即可。
+            if (!isQuestionDuplicateKey(upsertErr)) throw upsertErr;
+            const retryDoc = { $set: updateDoc.$set };
+            await tObject.updateOne({ _id: recordId }, retryDoc);
+          }
+
+          const saved = await tObject.findOne({ _id: recordId });
+          if (saved) responseData.push(saved);
+        }
+
+        // ── 2. 内容去重：同一账号 + 文档 + versionId 只保留一条 ───────
+        if (pendingList.length) {
+          const orConditions = pendingList.map((item) => ({
+            folderName: item.folderName,
+            documentId: item.documentId,
+            versionId: item.versionId,
+            // 工具调用记录不参与版本去重，避免误判成同内容作品。
+            recordType: { $ne: "toolCall" },
+            type: { $ne: "aigcTool" },
+          }));
+
+          const existsList = await tObject
+            .find({ $or: orConditions })
+            .toArray();
+          const existsMap = new Map(
+            existsList.map((item) => [makeQuestionRecordKey(item), item])
+          );
+
+          const insertList = [];
+          for (const item of pendingList) {
+            const key = makeQuestionRecordKey(item);
+            const exists = existsMap.get(key);
+
+            if (!exists) {
+              insertList.push(item);
+              continue;
+            }
+
+            // 历史记录没有分享标识时补默认值；显式关闭（"false"）时同样生效，
+            // 但不把用户已经关掉的分享重新打开。
+            if (
+              exists.isShare === undefined ||
+              exists.isShare === null ||
+              exists.isShare === "" ||
+              item.isShare === "false"
+            ) {
+              await tObject.updateOne(
+                { _id: exists._id },
+                { $set: { isShare: item.isShare } }
+              );
+              exists.isShare = item.isShare;
+            }
+
+            responseData.push(exists);
+          }
+
+          if (insertList.length) {
+            try {
+              const result = await tObject.insertMany(insertList);
+              const insertedCount =
+                (result && result.insertedCount) || insertList.length;
+              for (let i = 0; i < insertedCount; i += 1) {
+                responseData.push(insertList[i]);
+              }
+            } catch (insertErr) {
+              if (!isQuestionDuplicateKey(insertErr)) throw insertErr;
+              // 并发写入同内容：把已在库的记录返回，前端版本列表照常可用。
+              for (const item of insertList) {
+                const saved = await tObject.findOne({
+                  folderName: item.folderName,
+                  documentId: item.documentId,
+                  versionId: item.versionId,
+                });
+                if (saved) responseData.push(saved);
+              }
+            }
+          }
+        }
+
+        send({
+          ret: 0,
+          data: responseData,
+        });
+      } catch (e) {
+        console.error("putQuestionData error:", e);
         send({
           ret: 1,
-          message: "记录问题数据失败, 未登录。",
+          message: "插入失败",
+          error: e.message,
         });
+      } finally {
+        try {
+          db.close();
+        } catch (closeErr) {
+          console.warn("putQuestionData close db error:", closeErr);
+        }
+      }
+    },
+  },
+  /**
+   * 更新当前 questionData 记录（字幕编辑保存）。
+   * 与 putQuestionData 的“新增版本”不同：这里按 _id 原地更新 result / versionId。
+   */
+  updateQuestionData: {
+    method: "post",
+    dbItem: "visualTool",
+    callback: function (req, res, dbInfo, db) {
+      const data = req.session.data || {};
+      const send = (payload) => {
+        WebTool.requestTool.sendData(payload, req, res);
+      };
+      if (!data.folderName) {
+        send({ ret: 1, message: "更新失败，未登录。" });
         db.close();
         return;
       }
-
+      /* 主体是 accountData 的 JSON 字符串，直接放在 result；
+         同时兼容旧的 questionItem.result 形式。 */
       let qItem = req.body.questionItem || req.query.questionItem;
-
-      if (!qItem) {
-        send({
-          ret: 1,
-          message: "questionItem参数不可为空。",
-        });
-        db.close();
-        return;
-      }
-
       if (typeof qItem === "string") {
         try {
           qItem = JSON.parse(qItem);
         } catch (e) {
-          send({
-            ret: 1,
-            message: "数据格式不正确。",
-          });
+          send({ ret: 1, message: "questionItem 格式不正确。" });
           db.close();
           return;
         }
       }
-
-      let dbItem = db.db(dbInfo.dbName);
-      let tObject = dbItem.collection("questionData");
-
-      let tData = Array.isArray(qItem) ? qItem : [qItem];
-
-      let hUrl = req.get("referer");
-      let id = WebTool.objectTool.urlQuery(hUrl, "id");
-
-      tData = tData.map((item) => {
-        const resultStr =
-          typeof item.result === "string"
-            ? item.result
-            : JSON.stringify(item.result || "");
-
-        const versionId = mmh3.x64.hash128(resultStr, 31);
-
-        if (item.baseId && item.baseId.length !== 32) {
-          item.baseId = mmh3.x64.hash128(item.baseId, 31);
-        }
-
-        return {
-          ...item,
-          _time: Date.now(),
-          account: item.account || data.account,
-          folderName: data.folderName,
-          documentId: item.documentId || id || "",
-          versionId,
-        };
-      });
-
-      console.log("tData after processing:", tData);
-
-      // ✅ 去重 key：folderName + documentId + versionId
-      const uniqueMap = new Map();
-
-      tData.forEach((item) => {
-        const key = `${item.folderName}::${item.documentId}::${item.versionId}`;
-
-        if (!uniqueMap.has(key)) {
-          uniqueMap.set(key, item);
-        }
-      });
-
-      const insertList = Array.from(uniqueMap.values());
-
-      if (insertList.length === 0) {
-        send({
-          ret: 0,
-          message: "无新数据需要插入（已去重）",
-          data: [],
-        });
+      const id = req.body.id || req.query.id || (qItem && qItem._id);
+      const result = req.body.result !== undefined
+        ? req.body.result
+        : (qItem && qItem.result);
+      if (!id || result === undefined || result === null) {
+        send({ ret: 1, message: "id / result 不能为空。" });
         db.close();
         return;
       }
-
-      tObject.insertMany(insertList, function (err, result) {
+      let objectId;
+      try {
+        objectId = ObjectId(String(id));
+      } catch (e) {
+        send({ ret: 1, message: "作品记录 id 不合法。" });
         db.close();
-
-        if (err) {
-          send({
-            ret: 1,
-            message: "插入失败",
-            error: err.message,
-          });
+        return;
+      }
+      const resultStr = typeof result === "string" ? result : JSON.stringify(result);
+      const versionId = mmh3.x64.hash128(resultStr, 31);
+      const collection = db.db().collection("questionData");
+      collection.findOne({ _id: objectId }, function (findErr, record) {
+        if (findErr || !record) {
+          db.close();
+          send({ ret: 1, message: "作品记录不存在。" });
           return;
         }
-
-        send({
-          ret: 0,
-          data: result,
-        });
+        if (String(record.folderName || "") !== String(data.folderName || "")) {
+          db.close();
+          send({ ret: 1, message: "无权限更新他人的作品记录。" });
+          return;
+        }
+        WebTool.objectTool.dbUpdate(
+          db,
+          "questionData",
+          /* 已通过 findOne 校验归属；只按 _id 更新，兼容 folderName 数字/字符串差异。 */
+          { _id: objectId },
+          "set",
+          {
+            result: resultStr,
+            versionId: versionId,
+            _time: Date.now()
+          },
+          function (ret) {
+            db.close();
+            send({ ret: 0, data: ret && ret.result ? ret.result : ret });
+          }
+        );
       });
-    },
+    }
+  },
+  /**
+   * 保存「字幕 + 配音」压缩包到当前账号 other 目录，并把文件名写到记录 attachment。
+   * 请求体：{ id, data }，data 为 ZIP 的 base64；不把大文件写进 Mongo。
+   */
+  saveNarrationPackage: {
+    method: "post",
+    dbItem: "visualTool",
+    callback: function (req, res, dbInfo, db) {
+      const data = req.session.data || {};
+      const send = (payload) => {
+        WebTool.requestTool.sendData(payload, req, res);
+      };
+      if (!data.folderName) {
+        send({ ret: 1, message: "保存失败，未登录。" });
+        db.close();
+        return;
+      }
+      const id = req.query.id || (req.body && req.body.id);
+      let buffer;
+      if (Buffer.isBuffer(req.body)) {
+        /* 默认走二进制上传：application/zip，避免 base64 撑爆 JSON body 限制 */
+        buffer = req.body;
+      } else {
+        const base64 = String(
+          (req.body && req.body.data) || req.query.data || ""
+        ).replace(/^data:[^;]+;base64,/, "");
+        if (!base64) {
+          send({ ret: 1, message: "id / data 不能为空。" });
+          db.close();
+          return;
+        }
+        try {
+          buffer = Buffer.from(base64, "base64");
+        } catch (e) {
+          send({ ret: 1, message: "压缩包数据不合法。" });
+          db.close();
+          return;
+        }
+      }
+      if (!id) {
+        send({ ret: 1, message: "id 不能为空。" });
+        db.close();
+        return;
+      }
+      let objectId;
+      try {
+        objectId = ObjectId(String(id));
+      } catch (e) {
+        send({ ret: 1, message: "作品记录 id 不合法。" });
+        db.close();
+        return;
+      }
+      if (!buffer.length || buffer[0] !== 0x50 || buffer[1] !== 0x4b) {
+        send({ ret: 1, message: "压缩包数据不是有效的 ZIP。" });
+        db.close();
+        return;
+      }
+      if (buffer.length > 300 * 1024 * 1024) {
+        send({ ret: 1, message: "压缩包超过 300MB，请缩短音频后再保存。" });
+        db.close();
+        return;
+      }
+      const folderName = String(data.folderName);
+      const collection = db.db().collection("questionData");
+      collection.findOne({ _id: objectId }, function (findErr, record) {
+        if (findErr || !record) {
+          db.close();
+          send({ ret: 1, message: "作品记录不存在。" });
+          return;
+        }
+        if (String(record.folderName || "") !== folderName) {
+          db.close();
+          send({ ret: 1, message: "无权限更新他人的作品记录。" });
+          return;
+        }
+        const safeId = String(id).replace(/[^A-Za-z0-9_-]/g, "");
+        const fileName = "dub-" + safeId + "-" + Date.now() + ".zip";
+        const otherDir = path.resolve(
+          __dirname,
+          "../static/bucket/personal",
+          folderName,
+          "other"
+        );
+        const baseDir = path.resolve(__dirname, "../static/bucket/personal", folderName);
+        if (otherDir.indexOf(baseDir + path.sep) !== 0) {
+          db.close();
+          send({ ret: 1, message: "保存路径不合法。" });
+          return;
+        }
+        try {
+          fs.mkdirSync(otherDir, { recursive: true });
+        } catch (e) {
+          db.close();
+          send({ ret: 1, message: "创建附件目录失败：" + e.message });
+          return;
+        }
+        /* 先删除原附件，确保同一作品只保留最新的一份 ZIP。 */
+        const oldAttachment = String(record.attachment || "");
+        if (oldAttachment && oldAttachment !== fileName && /^[A-Za-z0-9._-]+$/.test(oldAttachment)) {
+          try {
+            fs.unlinkSync(path.join(otherDir, oldAttachment));
+          } catch (e) {
+            if (e.code !== "ENOENT") {
+              db.close();
+              send({ ret: 1, message: "删除原附件失败：" + e.message });
+              return;
+            }
+          }
+        }
+        try {
+          fs.writeFileSync(path.join(otherDir, fileName), buffer);
+        } catch (e) {
+          db.close();
+          send({ ret: 1, message: "写入附件失败：" + e.message });
+          return;
+        }
+        WebTool.objectTool.dbUpdate(
+          db,
+          "questionData",
+          /* 已通过 findOne 校验 folderName；这里只按 _id 更新，避免
+             record.folderName 是数字、session.folderName 是字符串时匹配不到。 */
+          { _id: objectId },
+          "set",
+          {
+            attachment: fileName,
+            attachmentSize: buffer.length,
+            attachmentUpdatedAt: Date.now(),
+            _time: Date.now()
+          },
+          function (ret) {
+            db.close();
+            const matched = Number(
+              ret && (ret.matchedCount !== undefined ? ret.matchedCount : ret.n)
+            ) || 0;
+            if (!matched) {
+              try {
+                fs.unlinkSync(path.join(otherDir, fileName));
+              } catch (e) {
+                /* 清理刚写入的文件失败时忽略 */
+              }
+              send({ ret: 1, message: "附件写入记录失败：没有匹配到作品记录。" });
+              return;
+            }
+            send({
+              ret: 0,
+              data: {
+                attachment: fileName,
+                size: buffer.length,
+                updatedAt: Date.now()
+              }
+            });
+          }
+        );
+      });
+    }
   },
   _putQuestionData: {
     method: "post",
@@ -3262,6 +3854,8 @@ let data = {
           item.folderName = data.folderName;
           item.documentId = item.documentId || id || "";
           item.versionId = mmh3.x64.hash128(item.result, 31);
+          // 与 putQuestionData 保持一致：作品记录默认公开分享，显式 false 才关闭。
+          item.isShare = normalizeQuestionShare(item.isShare);
           if (item.baseId && item.baseId.length !== 32) {
             item.baseId = mmh3.x64.hash128(item.baseId, 31);
           }
@@ -3377,6 +3971,10 @@ let data = {
         projection: {
           ["agentList_" + lang]: 1,
           ["name_" + lang]: 1,
+          // 统一带上 name / name_zh / name_en，避免登录/刷新后账号名称字段不一致
+          name: 1,
+          name_zh: 1,
+          name_en: 1,
           ["introduce_" + lang]: 1,
           ["slogan_" + lang]: 1,
           ["slogan1_" + lang]: 1,
@@ -3522,9 +4120,14 @@ let data = {
               req.session.data.logined = true;
               req.session.data.account = query.account;
 
+              // 邮箱账号（验证码登录）初始赠送积分为 0；手机号账号保持原 initPoints。
+              const isEmailAccount = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(
+                String(query.account || "").trim()
+              );
+
               if (result.length === 0) {
                 d.tokenUsed = 0;
-                d.tokenLimit = commonData.initPoints || 10000;
+                d.tokenLimit = isEmailAccount ? 0 : commonData.initPoints || 1000;
 
                 d.impactIndex = 0;
                 d.time = new Date().getTime();
@@ -3534,17 +4137,21 @@ let data = {
                 const refererUrl = req.get("referer") || "Unknown Source";
                 d.documentId = WebTool.objectTool.urlQuery(refererUrl, "id");
                 WebTool.objectTool.addItem(tDB, "account", d, function (err, res, tDB) {
-                  //Todo: 记录
-                  WebTool.objectTool.recordDeal(tDB, {
-                    name: "第一次登录，获赠积分",
-                    value: d.tokenLimit,
-                    documentId: d.documentId,
-                    folderName: d.folderName,
-                    type: "income"
-                  }, () => {
+                  //Todo: 记录（邮箱账号初始赠送为 0，不再写 0 积分的首登收入记录）
+                  if (d.tokenLimit > 0) {
+                    WebTool.objectTool.recordDeal(tDB, {
+                      name: "第一次登录，获赠积分",
+                      value: d.tokenLimit,
+                      documentId: d.documentId,
+                      folderName: d.folderName,
+                      type: "income"
+                    }, () => {
+                      tDB.close();
+                      console.log("记录新用户赠送积分", d.folderName, d.tokenLimit);
+                    });
+                  } else {
                     tDB.close();
-                    console.log("记录新用户赠送积分", d.folderName, d.tokenLimit);
-                  });
+                  }
                   initPersonalData(d.folderName);
                 });
               } else {
@@ -3603,10 +4210,12 @@ let data = {
       let time = req.session.data.time || 0;
       let now = new Date().getTime();
       const chinaMobileRegex = /^1[3-9]\d{9}$/;
-      const emailRegex = /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,6}$/;
-      let number = (this.receive && this.receive.number) || "";
+      // 邮箱验证码登录：允许 + 标签、较长后缀等合法邮箱格式（详细校验交给邮件投递）
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+      let number = String((this.receive && this.receive.number) || "").trim();
       let t1 = chinaMobileRegex.test(number);
       let t2 = emailRegex.test(number);
+      if (t2) number = number.toLowerCase();
       if (!number || (!t1 && !t2)) {
         WebTool.requestTool.sendData(
           {
@@ -3697,8 +4306,8 @@ let data = {
       } else {
         // 邮件内容
         const mailOptions = {
-          from: "neilking@163.com",
-          to: this.receive.number,
+          from: MailTool.from,
+          to: number,
           subject: "transweb verification code",
           text: `Your verification code is: ${smsCode}`,
           html: `<h3>Your verification code is: <span style="color: red;"> ${smsCode}</span></h3>`,
@@ -3706,7 +4315,26 @@ let data = {
         // 发送邮件
         transporter.sendMail(mailOptions, (error, info) => {
           if (error) {
-            console.log(error);
+            const smtpErrCode =
+              (error && (error.code || error.responseCode)) || "";
+            console.error(
+              "[sendSMS] 邮件发送失败：",
+              smtpErrCode,
+              (error && error.message) || error
+            );
+            req.session.data.time = 0;
+            WebTool.requestTool.sendData(
+              {
+                ret: 1,
+                code: "MAIL_SEND_FAILED",
+                msg:
+                  "验证码发送失败，请稍后重试" +
+                  (smtpErrCode ? "（" + smtpErrCode + "）" : ""),
+                data: { smtpCode: String(smtpErrCode) },
+              },
+              req,
+              res
+            );
           } else {
             WebTool.requestTool.sendData(
               {
@@ -3859,7 +4487,7 @@ let data = {
 
       // 4. 构建邮件模板
       const mailOptions = {
-        from: `"System Notifier" <neilking@163.com>`,
+        from: MailTool.from,
         to: targetEmail,
         subject: `New Feedback from [${new URL(refererUrl).hostname}]`,
         // 纯文本备选方案
@@ -4237,6 +4865,8 @@ let data = {
             folderName: 1,
             subscription: 1,
             name: 1,
+            name_zh: 1,
+            name_en: 1,
             role: 1,
           },
         },
@@ -4263,7 +4893,15 @@ let data = {
             let now = new Date().getTime();
             data.subscription = result[0].subscription || 0;
             data.vipTimeout = now > data.subscription;
-            data.name = result[0].name;
+            data.name =
+              result[0].name ||
+              result[0].name_zh ||
+              result[0].name_en ||
+              data.name ||
+              result[0].account ||
+              "";
+            if (result[0].name_zh) data.name_zh = result[0].name_zh;
+            if (result[0].name_en) data.name_en = result[0].name_en;
             data.role = result[0].role || [];
             delete data.account;
           }
@@ -4316,6 +4954,7 @@ let data = {
             introduce: 1,
             image: 1,
             account: 1,
+            phone: 1,
           },
         },
         function (err, result, tDB) {
@@ -4345,13 +4984,15 @@ let data = {
             data.introduce = result[0].introduce || "";
             data.image = result[0].image;
             data.account = result[0].account;
+            if (result[0].phone) data.phone = result[0].phone;
             let hUrl = req.get("referer");
             let id = WebTool.objectTool.urlQuery(hUrl, "id");
             if (!id) {
               id = WebTool.objectTool.urlQuery(hUrl, "agent");
             }
           }
-          delete data.account;
+          /* 返回当前登录账号自身信息，供结果查看器做接收人手机号校验；
+             只返回当前 session 对应账号，不涉及其他用户。 */
           WebTool.requestTool.sendData(
             {
               ret: 0,
