@@ -14,6 +14,10 @@ let interface = new ConfigObject(tPath);
 let adapter = new Adapter(interface.data);
 const { encode } = require("gpt-tokenizer");
 
+// 计费基准：1 元 = 1000 积分；1 积分 = 1000 token → 0.001 积分/token。
+// tokenRateMap 里的 input / output 是「每 1 token 消耗的积分」，即基准 × 模型倍率。
+const BASE_TOKEN_RATE = 0.001;
+
 let awardPoints = function (
   folderName,
   amount,
@@ -209,16 +213,28 @@ const Billing = {
   },
   /**
    * token 费率解析：usage.tokenRateMap → ModelRate → exchangeRate；
-   * custom 接口改用文档里填写的输入 / 输出单价（元 / 百万 token）。
+   * 未命中任何配置时回落到 1 元 = 1000 积分、1 积分 = 1000 token 的基准费率
+   * （0.001 积分/token）；不同大语言模型按 tokenRateMap 中的倍率计费。
+   * custom 接口改用文档里填写的输入 / 输出单价（积分 / 百万 token）。
    */
   resolveTokenRate: (tQuery, usage) => {
     const model = String((tQuery && tQuery.model) || "api").toLocaleLowerCase();
     const override = (usage && usage.tokenRateMap) || {};
+    // 模型名统一按小写比较，兼容 tokenRateMap 里的大小写（如 MiniMax-M4）。
+    // 找不到配置时回落到 commonData.exchangeRate（= 0.001 的基准费率）。
+    const lookupRate = (map) => {
+      if (!map) return undefined;
+      if (map[model] !== undefined) return map[model];
+      const hit = Object.keys(map).find(function (key) {
+        return key.toLowerCase() === model;
+      });
+      return hit === undefined ? undefined : map[hit];
+    };
     let rate =
-      override[model] ||
-      ModelRate.getTokenRateMap()[model] ||
+      lookupRate(override) ||
+      lookupRate(ModelRate.getTokenRateMap()) ||
       commonData.exchangeRate ||
-      1;
+      BASE_TOKEN_RATE;
 
     if (typeof rate === "number") {
       rate = { input: rate, output: rate };
@@ -227,17 +243,17 @@ const Billing = {
     }
 
     if (tQuery && tQuery.apiName === "custom") {
-      rate.input = (tQuery.inputPrice || 0) / 1000000 || 0.1;
-      rate.output = (tQuery.outputPrice || 0) / 1000000 || 0.4;
+      rate.input = (tQuery.inputPrice || 0) / 1000000 || BASE_TOKEN_RATE;
+      rate.output = (tQuery.outputPrice || 0) / 1000000 || BASE_TOKEN_RATE;
     } else {
-      rate.input = rate.input || 1;
-      rate.output = rate.output || 1;
+      rate.input = rate.input || BASE_TOKEN_RATE;
+      rate.output = rate.output || BASE_TOKEN_RATE;
     }
     return rate;
   },
 
   /**
-   * token → 积分（与最初 tokenCount 的口径一致）：
+   * token → 积分（基准 1 积分 = 1000 token，模型按 tokenRateMap 的倍率计费）：
    *   基础积分 = prompt × input 费率 + completion × output 费率，不足 minCost 按 minCost；
    *   再乘平台折扣，最后叠加毛利（文档定向费率 → apiName 费率 → 全局 marginRate）；
    *   custom 自有文档自用时固定 100 点毛利。
@@ -400,6 +416,8 @@ const Billing = {
         model: price.model,
         type: data.type || "aigcText",
         label: data.label || "算力消费",
+        /* 便于前端断线后判断这条记录是已完成还是中途失败的部分内容。 */
+        generationStatus: data.generationStatus || status || "success",
       }),
       db
     );
@@ -550,6 +568,13 @@ let _aiRequestConfirm = function (query, req, res, db, recordId, recordIdText) {
   let sData = req.session.data;
   let tQuery = JSON.parse(JSON.stringify(query));
   let config = interface.data[tQuery.apiName] || {};
+  // 应用助手的调试运行需要拿到过程提示与推理文本；普通调用不额外回传，
+  // 避免把可能很长的提示 / 思考内容带进所有生成响应。
+  let debugEnabled = !!(query && query.__appAssistantDebug === true);
+  if (debugEnabled) {
+    delete query.__appAssistantDebug;
+    delete tQuery.__appAssistantDebug;
+  }
   if (typeof config.qCallback === "function") {
     query = config.qCallback(tQuery);
   }
@@ -573,6 +598,10 @@ let _aiRequestConfirm = function (query, req, res, db, recordId, recordIdText) {
   delete query.context;
   delete query.content;
   delete query.url;
+  let debugPrompt = "";
+  if (debugEnabled) {
+    debugPrompt = extractPromptForDebug(query, config.protocol || "openai");
+  }
   try {
     let start = new Date().getTime();
     adapter[tQuery.apiName](
@@ -620,6 +649,19 @@ let _aiRequestConfirm = function (query, req, res, db, recordId, recordIdText) {
         } else {
         }
 
+        let debugReasoning = "";
+        if (debugEnabled && rData) {
+          try {
+            let debugChoice = Array.isArray(rData.choices)
+              ? rData.choices[0]
+              : null;
+            debugReasoning =
+              extractReasoningDelta({}, debugChoice, rData) || "";
+          } catch (e) {
+            debugReasoning = "";
+          }
+        }
+
         if (typeof config.rCallback === "function") {
           rData.apiName = tQuery.apiName;
           usage = config.rCallback(rData);
@@ -627,6 +669,12 @@ let _aiRequestConfirm = function (query, req, res, db, recordId, recordIdText) {
         }
 
         rData.apiName = tQuery.apiName;
+        if (debugEnabled) {
+          rData.__appAssistantDebug = {
+            prompt: debugPrompt,
+            reasoning: debugReasoning,
+          };
+        }
         let gap = Number(new Date().getTime() - start);
         console.log(
           "请求耗时 gap: ",
@@ -1400,6 +1448,65 @@ function extractPromptText(query, protocol) {
   }
 }
 
+// 调试展示用：把实际发给模型的多条提示按段拼起来（不改变 token 估算用的
+// extractPromptText，避免为了显示引入额外的 token 偏差）。
+function extractPromptForDebug(query, protocol) {
+  if (!query || typeof query !== "object") return "";
+  const contentText = (content) => {
+    if (typeof content === "string") return content;
+    if (Array.isArray(content)) {
+      return content
+        .map((item) =>
+          typeof item === "string" ? item : contentText(item && item.text)
+        )
+        .join("");
+    }
+    if (content && typeof content === "object") {
+      if (typeof content.text === "string") return content.text;
+      try {
+        return JSON.stringify(content);
+      } catch (e) {
+        return "";
+      }
+    }
+    return "";
+  };
+  try {
+    const parts = [];
+    if (protocol === "claude") {
+      const sys = Array.isArray(query.system)
+        ? query.system.map((item) => contentText(item && item.text)).join("")
+        : contentText(query.system);
+      if (sys) parts.push(sys);
+      (query.messages || []).forEach((message) => {
+        const value = contentText(message && message.content);
+        if (value) parts.push(value);
+      });
+      return parts.join("\n\n");
+    }
+    if (typeof protocol === "string" && protocol.startsWith("gemini")) {
+      (query.contents || []).forEach((item) => {
+        (item && item.parts ? item.parts : []).forEach((part) => {
+          const value = contentText(part && part.text);
+          if (value) parts.push(value);
+        });
+      });
+      return parts.join("\n\n");
+    }
+    (query.messages || []).forEach((message) => {
+      const value = contentText(message && message.content);
+      if (value) parts.push(value);
+    });
+    if (parts.length) return parts.join("\n\n");
+    if (typeof query.prompt === "string") return query.prompt;
+    if (typeof query.content === "string") return query.content;
+    if (typeof query.text === "string") return query.text;
+  } catch (e) {
+    return "";
+  }
+  return "";
+}
+
 let data = {
   aiStreamRequest: {
     method: "post",
@@ -1418,6 +1525,9 @@ let data = {
           res
         );
       }
+      /* 数学微课走“断线后服务端继续生成、按 recordId 找回”的恢复模式。
+         其他调用方不传这个标记，保持原来的断开即中止行为。 */
+      const resumeAfterDisconnect = !!!(req.body && req.body.__resumeOnDisconnect === true);
 
       // 本次生成对应的 questionData 记录 id：随 SSE 先发给前端，
       // 后续工具调用带上它就能挂到这条作品记录下。
@@ -1470,11 +1580,22 @@ let data = {
         }
       };
 
-      req.on("close", () => {
+      const handleClientDisconnect = () => {
+        if (finished) return;
         clientClosed = true;
+        if (resumeAfterDisconnect) {
+          /* 不中止上游，不立即 end 响应；继续读取上游并落库。
+             浏览器侧可用首屏 SSE 已拿到的 recordId 轮询取回结果。 */
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = null;
+          return;
+        }
         abortController.abort();
         cleanup();
-      });
+      };
+      req.on("close", handleClientDisconnect);
+      /* 某些代理 / WebView 会先断响应再断请求；两端都监听，避免漏掉移动端断线。 */
+      res.on("close", handleClientDisconnect);
 
       // ─────────────────────────────────────────────
       // 4. 带背压的 SSE 写入工具
@@ -1537,6 +1658,7 @@ let data = {
       let fullContent = "";
       let upstreamUsage = null;
       let tQueryRef = null; // 持有 adjustQuery 注入后的 query 引用
+      let clientInfo = null;
 
       try {
         // 将 callback-based adjustQuery 转为 Promise
@@ -1551,6 +1673,21 @@ let data = {
         });
 
         tQueryRef = tQuery;
+        /* 恢复标记只属于宿主控台与浏览器通信，不能传给模型供应商。 */
+        clientInfo = tQuery && tQuery.__clientInfo && typeof tQuery.__clientInfo === "object"
+          ? {
+              isWechat: !!tQuery.__clientInfo.isWechat,
+              isMobile: !!tQuery.__clientInfo.isMobile,
+              viewport: String(tQuery.__clientInfo.viewport || "").slice(0, 32),
+              ua: String(tQuery.__clientInfo.ua || "").slice(0, 300),
+            }
+          : null;
+        if (tQuery) {
+          delete tQuery.__resumeOnDisconnect;
+          delete tQuery.__clientInfo;
+        }
+        const debugEnabled = !!(tQuery && tQuery.__appAssistantDebug === true);
+        if (debugEnabled) delete tQuery.__appAssistantDebug;
         // apiConfig = interface.data[tQuery.apiName];
 
         const apiName = tQuery.apiName || "深度求索";
@@ -1582,6 +1719,12 @@ let data = {
           ? apiConfig.qCallback(tQuery)
           : tQuery;
         query.stream = true;
+        if (debugEnabled) {
+          await writeEvent({
+            type: "prompt",
+            prompt: extractPromptForDebug(query, protocol),
+          });
+        }
 
         // 官方 OpenAI 的流式 Chat Completions 默认不返回 usage，
         // 用 provider 级开关要求最后一帧带上真实 token 用量（不影响其他兼容网关）。
@@ -1775,7 +1918,7 @@ let data = {
             await handleDelta(adapter.parse(null, obj));
           });
           for await (const chunk of response.body) {
-            if (clientClosed || balanceExhausted) break;
+            if ((clientClosed && !resumeAfterDisconnect) || balanceExhausted) break;
             parser.feed(decoder.decode(chunk, { stream: true }));
           }
           parser.feed(decoder.decode()); // flush 剩余字节
@@ -1800,7 +1943,7 @@ let data = {
           });
 
           for await (const chunk of response.body) {
-            if (clientClosed || balanceExhausted) break;
+            if ((clientClosed && !resumeAfterDisconnect) || balanceExhausted) break;
             sse.feed(decoder.decode(chunk, { stream: true }));
           }
           sse.feed(decoder.decode()); // flush 剩余字节
@@ -1812,7 +1955,7 @@ let data = {
         // ─────────────────────────────────────────
         completionCounter.flush(true);
 
-        if (!clientClosed && !balanceExhausted) {
+        if ((!clientClosed || resumeAfterDisconnect) && !balanceExhausted) {
           const finalUsage = upstreamUsage || {
             prompt_tokens: promptTokensLocal,
             completion_tokens: completionCounter.get(),
@@ -1837,6 +1980,7 @@ let data = {
               result: fullContent,
               _id: recordId,
               recordId: recordIdText,
+              clientInfo: clientInfo,
             },
             {
               model: tQuery.model,
@@ -1883,6 +2027,7 @@ let data = {
               result: fullContent,
               _id: recordId,
               recordId: recordIdText,
+              clientInfo: clientInfo,
             },
             {
               model: tQueryRef.model,
@@ -1957,6 +2102,26 @@ let data = {
       } catch (e) {
         console.log("recordRequest err: ", e);
       }
+    },
+  },
+  /* 前端先探测是否支持“断线后继续生成”，老服务端没有此路由时自动退回原流程。 */
+  aiStreamCapabilities: {
+    method: "get",
+    CORS: true,
+    requiredScope: "ai:chat",
+    callback: function (req, res) {
+      return WebTool.requestTool.sendData(
+        {
+          ret: 0,
+          data: {
+            resumeOnDisconnect: true,
+            generationStatus: true,
+            clientInfo: true,
+          },
+        },
+        req,
+        res
+      );
     },
   },
 };

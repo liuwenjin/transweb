@@ -77,13 +77,28 @@ let qCallback = function (query, _self) {
   // 最终在 finish_reason=length 处截断。调用方可以显式传 thinking /
   // reasoning_effort / max_tokens 来控制思考强度与输出上限。
   if (query.thinking !== undefined) {
-    tQuery.thinking = query.thinking;
+    let thinking = query.thinking;
+    // 走 form-urlencoded 的调用方（如 aigcGateway）会把对象序列化成字符串；
+    // 上游只接受对象，这里还原一次，避免 422。
+    if (typeof thinking === "string") {
+      try {
+        thinking = JSON.parse(thinking);
+      } catch (e) {
+        /* 非法字符串保留原值，交给上游校验 */
+      }
+    }
+    tQuery.thinking = thinking;
   }
   if (query.reasoning_effort !== undefined) {
     tQuery.reasoning_effort = query.reasoning_effort;
   }
   if (query.max_tokens !== undefined && query.max_tokens !== null) {
-    tQuery.max_tokens = query.max_tokens;
+    // 同上：form-urlencoded 会把数字变成字符串，上游要求 number。
+    const rawMaxTokens = query.max_tokens;
+    tQuery.max_tokens =
+      typeof rawMaxTokens === "string" && /^\d+$/.test(rawMaxTokens.trim())
+        ? Number(rawMaxTokens)
+        : rawMaxTokens;
   }
 
   if (query.apiKey) {

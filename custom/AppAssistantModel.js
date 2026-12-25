@@ -65,22 +65,28 @@ function normalizeTags(value) {
   } else if (typeof value === "string" && value.trim()) {
     const trimmed = value.trim();
     if (trimmed !== "未定义") {
+      let parsedArray = false;
       if (trimmed[0] === "[") {
         try {
           const parsed = JSON.parse(trimmed);
-          if (Array.isArray(parsed)) list = parsed;
+          if (Array.isArray(parsed)) {
+            list = parsed;
+            parsedArray = true;
+          }
         } catch (e) {
           list = [];
         }
       }
-      if (!list.length) list = trimmed.split(/[,，;；\n]/);
+      // "[]" is an empty JSON array, not a literal tag named "[]": keep it
+      // empty instead of falling back to splitting the raw string.
+      if (!parsedArray) list = trimmed.split(/[,，;；\n]/);
     }
   }
   const seen = new Set();
   const out = [];
   for (const item of list) {
     const tag = clampText(item, 40);
-    if (!tag || seen.has(tag)) continue;
+    if (!tag || /^\[\s*\]$/.test(tag) || seen.has(tag)) continue;
     seen.add(tag);
     out.push(tag);
     if (out.length >= 30) break;
@@ -382,8 +388,12 @@ function toToolSearchItem(doc, isOwner, manifest) {
     summary: tool.summary,
     tags: tool.tags,
     ownership: isOwner ? "mine" : "public",
-    callable: !!tool.publishedVersionId,
+    visibility: tool.visibility,
+    // 草稿版本同样可以运行：所有者可以用自己的草稿（或已发布）版本试运行。
+    // 非所有者只能运行已发布且可公开访问的版本。
+    callable: !!tool.publishedVersionId || (isOwner && !!tool.draftVersionId),
     publishedVersionId: tool.publishedVersionId,
+    draftVersionId: isOwner ? tool.draftVersionId : null,
     whenToUse: effectiveManifest.whenToUse,
     outputKind: effectiveManifest.output.kind,
     updatedAt: tool.updatedAt,
@@ -421,6 +431,35 @@ function deriveWorkTitle(record) {
   return id ? `作品 ${id.slice(-6)}` : "作品";
 }
 
+function readWorkDescriptionValue(value) {
+  if (typeof value !== "string") return "";
+  const text = value.trim();
+  if (!text || text === "undefined" || text === "未定义") return "";
+  return clampText(text.replace(/\s+/g, " "), 600);
+}
+
+function deriveWorkDescription(record) {
+  if (!record) return "";
+  const direct =
+    readWorkDescriptionValue(record.description) ||
+    readWorkDescriptionValue(record.introduce);
+  if (direct) return direct;
+  const raw = normalizeResultText(record.result).trim();
+  if (!raw) return "";
+  let parsed = null;
+  try {
+    parsed = JSON.parse(raw);
+  } catch (e) {
+    return "";
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return "";
+  return (
+    readWorkDescriptionValue(parsed.description) ||
+    readWorkDescriptionValue(parsed.introduce) ||
+    readWorkDescriptionValue(parsed.summary)
+  );
+}
+
 function actorFromRecord(record) {
   if (record && record.appAssistantActor && typeof record.appAssistantActor === "object") {
     return record.appAssistantActor;
@@ -450,6 +489,7 @@ function toWork(record, options) {
     id: workIdFromRecord(record),
     ownerId: String(record.folderName || ""),
     title: deriveWorkTitle(record),
+    description: deriveWorkDescription(record),
     outputKind: artifact.kind,
     mediaType: artifact.mediaType,
     source,
@@ -556,6 +596,7 @@ function toRun(record) {
     record.appAssistantCompletedAt || record._time || record.createdAt
   );
   if (completedAt) run.completedAt = completedAt;
+  if (typeof record.result === "string") run.result = record.result;
   return run;
 }
 
@@ -579,6 +620,9 @@ function toRunDocument(record) {
     createdAt: toIso(record.createdAt),
   };
   if (record.completedAt) run.completedAt = toIso(record.completedAt);
+  for (const key of ["prompt", "reasoning", "result"]) {
+    if (typeof record[key] === "string") run[key] = record[key];
+  }
   if (record.error && typeof record.error === "object") {
     run.error = {
       code: String(record.error.code || "INTERNAL_ERROR"),
@@ -685,6 +729,7 @@ module.exports = {
   toToolSearchItem,
   workIdFromRecord,
   deriveWorkTitle,
+  deriveWorkDescription,
   toWork,
   toWorkRevision,
   toWorkRevisionSummary,

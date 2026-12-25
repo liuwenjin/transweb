@@ -1,0 +1,132 @@
+{
+  "updatedAt": "2026-12-23",
+  "note": "人工精选的作品样例：每个类型挑一件；不读取公开作品列表。修改时只加入已确认可公开访问、链接有效且画面可用的作品。",
+  "items": [
+    {
+      "id": "curated-fractions",
+      "title": {
+        "zh": "分数比较 · 通分看清大小",
+        "en": "Comparing Fractions · A Common Denominator"
+      },
+      "description": {
+        "zh": "五年级数学：用分数条和通分，把“谁更大”讲清楚。",
+        "en": "Grade 5 maths: visual fraction bars and common denominators make the comparison clear."
+      },
+      "kind": {
+        "zh": "数学与学习",
+        "en": "Maths & learning"
+      },
+      "toolName": {
+        "zh": "小学数学两分钟微课动画",
+        "en": "Primary Maths Micro-lesson"
+      },
+      "image": "/assets/home-showcase/fractions.jpg",
+      "url": "/skill.html?id=bf08e5caf7f3ad4d41dc9eaf97b3387e&dataId=6b2b95e4f71cff09db6c542c&dataView=true&solo=true"
+    },
+    {
+      "id": "curated-cyber-street",
+      "title": {
+        "zh": "赛博雨夜·霓虹街角",
+        "en": "Neon Street on a Rainy Night"
+      },
+      "description": {
+        "zh": "拖动视角逛霓虹街角，镜头缓缓推近，看车流与倒影。",
+        "en": "Drag your view around a neon-lit street, with traffic, reflections and a slow camera push-in."
+      },
+      "kind": {
+        "zh": "3D创意作品",
+        "en": "3D creations"
+      },
+      "toolName": {
+        "zh": "3D 灵感礼物工坊",
+        "en": "3D Inspiration Gift Studio"
+      },
+      "image": "/assets/home-showcase/cyber-street.jpg",
+      "url": "/skill.html?id=8263b859440381d97c64bb2e295734dd&dataId=6b28f6c4e23886837faf7fef&dataView=true&solo=true"
+    },
+    {
+      "id": "curated-christmas-card",
+      "title": {
+        "zh": "礼物背后的那件事",
+        "en": "The Gift Behind It"
+      },
+      "description": {
+        "zh": "给收到礼物的陌生人：一张可以慢慢读的圣诞贺卡。",
+        "en": "A Christmas card for a stranger — made to be read slowly."
+      },
+      "kind": {
+        "zh": "节日贺卡",
+        "en": "Holiday cards"
+      },
+      "toolName": {
+        "zh": "圣诞动态贺卡生成器",
+        "en": "Christmas Card Generator"
+      },
+      "image": "/assets/home-showcase/christmas-card.jpg",
+      "url": "/skill.html?id=2dc843f844366f6f33959e0949a05548&dataId=6b2b96d0f71cff09db6c5435&dataView=true&solo=true"
+    },
+    {
+      "id": "curated-gem-match",
+      "title": {
+        "zh": "宝石消消乐",
+        "en": "Gem Match"
+      },
+      "description": {
+        "zh": "交换相邻宝石达成三连，在限定步数内冲够分数的消除游戏。",
+        "en": "Swap neighbouring gems to make three in a row and hit the target score before you run out of moves."
+      },
+      "kind": {
+        "zh": "2D/3D 小游戏",
+        "en": "2D/3D mini games"
+      },
+      "toolName": {
+        "zh": "LeaferJS 游戏生成器",
+        "en": "LeaferJS Game Generator"
+      },
+      "image": "/assets/home-showcase/gem-match.jpg",
+      "url": "/skill.html?id=ac531ed5783afaa1bd0590a357539e5d&dataId=6b063c2c127fec1315de108a&dataView=true&solo=true"
+    },
+    {
+      "id": "curated-mechanical-tree",
+      "title": {
+        "zh": "机械臂拼出一棵金色圣诞树",
+        "en": "A Mechanical Arm Builds a Golden Christmas Tree"
+      },
+      "description": {
+        "zh": "机械臂夹着金星，在落雪里用九层金条拼出一棵树。",
+        "en": "A mechanical arm carries a golden star through falling snow and builds a tree from nine golden tiers."
+      },
+      "kind": {
+        "zh": "海报与动画",
+        "en": "Posters & animation"
+      },
+      "toolName": {
+        "zh": "LeaferJS 海报生成器",
+        "en": "LeaferJS Poster Generator"
+      },
+      "image": "/assets/home-showcase/mechanical-tree.jpg",
+      "url": "/skill.html?id=c19fca2dd60e295a12948cd241fb5b23&dataId=6b2a0d38ab12630fd9b3b06c&dataView=true&solo=true"
+    },
+    {
+      "id": "curated-q1-report",
+      "title": {
+        "zh": "2025年第一季度业务汇报",
+        "en": "Q1 2025 Business Review"
+      },
+      "description": {
+        "zh": "九页的季度业务汇报：工作回顾、核心指标和重点项目。",
+        "en": "A nine-slide quarterly review covering the quarter’s work, key metrics and priority projects."
+      },
+      "kind": {
+        "zh": "演示与图表",
+        "en": "Slides & charts"
+      },
+      "toolName": {
+        "zh": "演示文稿",
+        "en": "Presentation"
+      },
+      "image": "/assets/home-showcase/q1-report.jpg",
+      "url": "/skill.html?id=76f7de9504bad022a8978e9fe084df0f&dataId=6b0a4e45ec903b94652370c8&dataView=true&solo=true"
+    }
+  ]
+}

@@ -62,11 +62,29 @@
     }
   },
   {
+    "action": "tools.publishTo",
+    "reason": "用户要求把当前工具的版本发布（覆盖）到另一个已有工具 ID。",
+    "params": {
+      "toolId": "tool_quarterly_report",
+      "versionId": "tver_quarterly_report_2",
+      "targetToolId": "tool_quarterly_report_production",
+      "expectedTargetDraftVersionId": "tver_production_3",
+      "expectedTargetPublishedVersionId": "tver_production_3"
+    }
+  },
+  {
     "action": "tools.unpublish",
     "reason": "用户暂时不想让 AI 再调用这个工具的线上版本。",
     "params": {
       "toolId": "tool_quarterly_report",
       "expectedPublishedVersionId": "tver_quarterly_report_1"
+    }
+  },
+  {
+    "action": "tools.delete",
+    "reason": "用户确认不再需要这个工具，要求连同草稿与已发布版本一起删除。",
+    "params": {
+      "toolId": "tool_quarterly_report"
     }
   },
   {
@@ -133,6 +151,31 @@
       "workId": "work_q4_report",
       "sourceRevisionId": "wrev_q4_report_1",
       "expectedCurrentRevisionId": "wrev_q4_report_2"
+    }
+  },
+  {
+    "action": "works.publishTo",
+    "reason": "用户要求把当前作品版本发布（覆盖）到另一个已有作品 ID。",
+    "params": {
+      "workId": "work_q4_report",
+      "revisionId": "wrev_q4_report_2",
+      "targetWorkId": "work_q4_report_production",
+      "expectedTargetRevisionId": "wrev_production_4"
+    }
+  },
+  {
+    "action": "works.setVisibility",
+    "reason": "用户要求这份作品不再公开分享，只给自己看。",
+    "params": {
+      "workId": "work_q4_report",
+      "visibility": "private"
+    }
+  },
+  {
+    "action": "works.delete",
+    "reason": "用户确认不再需要这份作品，要求删除作品及其全部修订。",
+    "params": {
+      "workId": "work_q4_report"
     }
   },
   {

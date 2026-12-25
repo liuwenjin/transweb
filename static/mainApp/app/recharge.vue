@@ -2,8 +2,9 @@
   <div
     ref="rechargeContainer"
     style="position: relative; float: left; width: 100%"
-    class="tw-w-full tw-h-full tw-bg-white tw-p-5 tw-overflow-auto tw-rounded-2xl tw-shadow-sm"
+    class="tw-w-full tw-h-full tw-bg-white tw-p-5 tw-rounded-2xl tw-shadow-sm tw-flex tw-flex-col tw-overflow-hidden"
   >
+    <div class="recharge-scroll">
     <!-- 顶部服务信息 -->
     <div class="tw-space-y-3 tw-text-gray-700 tw-leading-relaxed">
       <div class="tw-text-lg tw-font-semibold">
@@ -22,17 +23,17 @@
       <el-row :gutter="10" class="tw-mt-4">
         <slot v-for="(item, index) in productList">
           <el-col
-            :xs="24"
-            :sm="8"
-            :md="8"
-            :lg="8"
+            :xs="12"
+            :sm="6"
+            :md="6"
+            :lg="6"
             class="tw-mb-2"
           >
             <el-card
               shadow="hover"
               :active="selected === index"
               @click="handleClickCard(index)"
-              class="tw-relative tw-cursor-pointer tw-transition tw-duration-200 hover:tw-scale-[1.02]"
+              class="recharge-card tw-relative tw-cursor-pointer tw-transition tw-duration-200 hover:tw-scale-[1.02]"
               :class="{ 'tw-ring-2 tw-ring-green-500': selected === index }"
             >
               <h3 v-if="item.title" class="tw-text-xs tw-text-gray-500 tw-mt-2">
@@ -41,13 +42,13 @@
 
               <!-- 积分信息强调显示 -->
               <div
-                class="tw-text-2xl tw-font-extrabold tw-text-green-600 tw-mb-1"
+                class="recharge-amount tw-text-2xl tw-font-extrabold tw-text-green-600 tw-mb-1"
               >
                 {{
                   Math.floor(item.tokens / tokenRate).toLocaleString("en-US")
                 }}
                 <span
-                  class="tw-text-sm tw-font-medium tw-text-gray-500 tw-ml-1"
+                  class="recharge-amount-unit tw-text-sm tw-font-medium tw-text-gray-500 tw-ml-1"
                 >
                   {{ unit2 }}
                 </span>
@@ -59,7 +60,7 @@
 
               <!-- 价格信息次要显示 -->
               <div class="tw-text-lg tw-font-semibold tw-text-gray-700 tw-mt-1">
-                ¥ {{ (item.price / 100).toFixed(0).toLocaleString("en-US") }}
+                ¥ {{ formatYuan(item.price) }}
                 <span
                   class="tw-text-sm tw-font-medium tw-text-gray-500 tw-ml-1"
                   >{{ unit }}</span
@@ -98,6 +99,12 @@
             class="tw-absolute tw-left-0 tw-top-0 tw-border tw-border-gray-300 tw-rounded-lg tw-overflow-hidden tw-bg-white tw-shadow-sm"
           >
             <div ref="qrCodeContainer" class="tw-w-full tw-h-full tw-p-3"></div>
+            <div
+              v-if="payLoading || (!billDealLink && !orderState)"
+              class="recharge-qr-loading"
+            >
+              <span>正在生成支付二维码...</span>
+            </div>
           </div>
 
           <!-- 积分与价格信息 -->
@@ -124,11 +131,7 @@
             <div class="tw-text-base tw-font-semibold tw-text-gray-700">
               {{ $t("scanTips1") }}：
               <span class="tw-text-lg tw-font-bold tw-text-green-600">
-                ¥{{
-                  (productList[selected].price / 100)
-                    .toFixed(0)
-                    .toLocaleString("en-US")
-                }}
+                ¥{{ formatYuan(productList[selected].price) }}
               </span>
               <span class="tw-text-sm tw-ml-1">{{ unit }}</span>
             </div>
@@ -164,11 +167,7 @@
             <div class="tw-flex tw-justify-between tw-items-center">
               <span class="tw-text-gray-600">支付金额</span>
               <span class="tw-text-lg tw-font-bold tw-text-gray-800">
-                ¥{{
-                  (productList[selected].price / 100)
-                    .toFixed(0)
-                    .toLocaleString("en-US")
-                }}
+                ¥{{ formatYuan(productList[selected].price) }}
                 {{ unit }}
               </span>
             </div>
@@ -203,35 +202,6 @@
             />
           </div>
 
-          <!-- 支付按钮 -->
-          <el-button
-            type="success"
-            size="large"
-            :disabled="!isWechat"
-            class="tw-w-full tw-font-bold tw-rounded-lg tw-py-4 tw-text-lg"
-            @click="handleMobilePay"
-          >
-            <i class="bi bi-wechat tw-mr-2"></i>
-            {{
-              orderState === "SUCCESS"
-                ? "支付成功"
-                : isMiniProgram
-                ? "小程序支付"
-                : isWechat
-                ? "微信支付"
-                : "立即支付"
-            }}
-          </el-button>
-
-          <div class="tw-mt-3 tw-text-xs tw-text-gray-500 tw-text-center">
-            {{
-              isMiniProgram
-                ? "将在小程序内调起支付"
-                : isWechat
-                ? "将在微信内调起支付"
-                : "点击按钮将跳转至微信支付页面完成支付"
-            }}
-          </div>
         </div>
       </template>
     </slot>
@@ -249,6 +219,39 @@
         加载中...
       </el-button>
     </div>
+    </div>
+
+    <!-- 移动端底部支付栏：内容区滚动，按钮始终固定在对话框底部可见 -->
+    <div v-if="inited && isMobile" class="recharge-paybar">
+      <el-button
+        type="success"
+        size="large"
+        :disabled="payDisabled"
+        class="tw-w-full tw-font-bold tw-rounded-lg tw-py-4 tw-text-lg"
+        @click="handleMobilePay"
+      >
+        <i class="bi bi-wechat tw-mr-2"></i>
+        {{
+          orderState === "SUCCESS"
+            ? "支付成功"
+            : isMiniProgram
+            ? "小程序支付"
+            : isWechat
+            ? "微信支付"
+            : "立即支付"
+        }}
+      </el-button>
+
+      <div class="tw-mt-3 tw-text-xs tw-text-gray-500 tw-text-center">
+        {{
+          isMiniProgram
+            ? "将在小程序内调起支付"
+            : isWechat
+            ? "将在微信内调起支付"
+            : "点击按钮将跳转至微信支付页面完成支付"
+        }}
+      </div>
+    </div>
   </div>
 </template>
 
@@ -257,7 +260,9 @@ export default {
   name: "RechargeComponent",
   data() {
     return {
-      inited: false,
+      // 首屏直接用品目内置的兜底套餐渲染，不等 /wxProducts 和首笔订单返回，
+      // 避免对话框弹出后先出现一段空白 / 仅有加载态的时间。
+      inited: true,
       selected: 0,
       unit: webCpu.messages[lang]["moneyUnit"],
       unit2: webCpu.messages[lang]["points"],
@@ -273,27 +278,35 @@ export default {
       },
       orderState: "",
       tradeNo: "",
-      // 设备检测：true为移动端，false为PC端
-      isMobile: false,
+      // 设备检测：true为移动端，false为PC端（首屏先按同样的规则判断一次，
+      // 避免 mounted 前第一帧误用 PC 模板闪一下）
+      isMobile:
+        /iphone|ipad|ipod|android|mobile|micromessenger/i.test(
+          navigator.userAgent.toLowerCase()
+        ) || window.innerWidth < 768,
+      // 仅用于套餐目录 tokens 数值的展示换算：当前价目表的 tokens 字段就是到账积分，故为 1。
+      // 真实入账以服务端 /wxOrder 返回的 order.tokens 为准，不依赖该字段。
       tokenRate: 1,
       serviceName: "TransWeb 智能生成服务",
       serviceDesc:
-        "按 AI 算力消耗计费，每 1 token 扣除 1/10 积分。购买积分即可使用全部服务。",
+        "按 AI 算力消耗计费：1 元 = 1000 积分，1 积分 = 1000 token（基准），不同大语言模型按各自倍率计费。购买积分即可使用全部服务。",
+      // 以下为接口不可用时的兜底价目表，price 单位为分，须与 custom/PaymentOrder.js 的 PRODUCTS 保持一致
+      // （计费基准 1 元 = 1000 积分，套餐按档位略有优惠，具体以服务端价目表为准）。
       productList: [
-        { price: 499, tokens: 500000, id: "tokens_500000", tips: "50万积分" },
+        { price: 500, tokens: 5000, id: "tokens_5000", tips: "5,000积分" },
         {
-          price: 2850,
-          tokens: 3000000,
-          id: "tokens_3000000",
-          tips: "300万积分",
+          price: 2900,
+          tokens: 30000,
+          id: "tokens_30000",
+          tips: "3万积分",
         },
         {
-          price: 8100,
-          tokens: 9000000,
-          id: "tokens_9000000",
-          tips: "900万积分",
+          price: 8500,
+          tokens: 90000,
+          id: "tokens_90000",
+          tips: "9万积分",
         },
-        { price: 24000, tokens: 300000000, id: "tokens_99", tips: "3亿积分" },
+        { price: 28000, tokens: 300000, id: "tokens_300000", tips: "30万积分" },
       ],
       interface: {
         getProducts: {
@@ -331,7 +344,8 @@ export default {
       timer: null,
       billDealLink: "", // MWEB支付链接（H5非微信环境）
       mwebUrl: "", // 同billDealLink，保留兼容
-      payLoading: false,
+      // 初始化完成前保持 true：首屏已渲染，但按钮 / 二维码操作要等套餐目录和订单就绪
+      payLoading: true,
       // 微信JSAPI相关
       isWechat: false, // 是否微信浏览器
       wxReady: false, // 微信SDK是否配置成功
@@ -350,21 +364,21 @@ export default {
   computed: {
     // 支付按钮是否禁用
     payDisabled() {
-      if (!this.isWechat) {
-        return true;
-      }
       if (this.orderState === "SUCCESS") return true;
       if (this.payLoading) return true;
-      // 微信环境下如果SDK未就绪且未失败则禁用（等待加载）
-      if (
-        this.isWechat &&
-        !this.wxReady &&
-        !this.wxConfigError &&
-        !this.isMiniProgram
-      )
-        return true;
+      // 不再因 wx SDK 尚未 ready 而禁用按钮：
+      // 禁用态点击无任何反馈，用户会以为“支付对话框起不来”；
+      // 未就绪时由 handleMobilePay 提示“微信支付环境初始化中，请稍后再试”，
+      // 配置失败则由它走 fallbackToMwebPay / 提示。
       return false;
     },
+  },
+  created() {
+    // 首屏 inited 直接为 true，渲染模板前先确保 selected 不越界
+    this.selected = Number(this.selected) || 0;
+    if (this.selected >= this.productList.length) {
+      this.selected = this.productList.length - 1;
+    }
   },
   mounted() {
     this.selected = Number(this.selected) || 0;
@@ -394,6 +408,16 @@ export default {
     window.removeEventListener("resize", this.checkDeviceType);
   },
   methods: {
+    // 分 → 元展示：保留两位小数（499 分 = ¥4.99，避免此前的整数四舍五入）
+    formatYuan(price) {
+      const yuan = Number(price) / 100;
+      if (!isFinite(yuan)) return "0.00";
+      return yuan.toLocaleString("en-US", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      });
+    },
+
     // 检测是否在小程序 webview 中
     checkMiniProgramEnv(callback) {
       if (
@@ -456,10 +480,29 @@ export default {
     // 处理 URL 中的 code 和初始化
     handleUrlCodeAndInit() {
       const code = WebTool.urlQuery(location.href, "code");
-      this.openid = WebTool.urlQuery(location.href, "openid") || this.openid;
-      if (code && this.isWechat && !this.isMiniProgram) {
+      // 复用已拿到的 openid：上级组件传入 / URL / agent.vue 存的 localStorage.openid /
+      // 本组件 OAuth 后存的 sessionStorage.wechat_openid。有了 openid 就不必再走授权，
+      // 避免重复用 code 换取被微信拒绝，也避免 replaceState 改 URL 后 wx.config 签名失效。
+      let storedOpenid = "";
+      try {
+        storedOpenid =
+          localStorage.getItem("openid") ||
+          sessionStorage.getItem("wechat_openid") ||
+          "";
+      } catch (e) {}
+      this.openid =
+        this.openid ||
+        WebTool.urlQuery(location.href, "openid") ||
+        storedOpenid ||
+        "";
+      if (code && this.isWechat && !this.isMiniProgram && !this.openid) {
         this.getOpenidByCode(code);
       } else {
+        if (this.openid) {
+          try {
+            localStorage.setItem("openid", this.openid);
+          } catch (e) {}
+        }
         this.initComponent();
       }
       window.addEventListener("resize", this.checkDeviceType);
@@ -481,13 +524,21 @@ export default {
           this.autoPayAfterAuth = true;
         }
 
+        // 若是从 MWEB 收银台等外跳返回，sessionStorage 里可能还有一笔待支付订单：
+        // 优先恢复并轮询该订单，避免重新进入页面又创建新单、把旧单覆盖掉。
+        if (pendingIndex === null && this.checkPendingOrder()) {
+          this.inited = true;
+          this.payLoading = false;
+          return;
+        }
+
         // 如果是 PC 端，直接创建订单；移动端微信环境如果没有 openid，则等待用户点击支付时授权
         if (!this.isMobile) {
-          this.inited = false;
           this.updateProductBill();
         } else if (this.isWechat && !this.openid && !this.isMiniProgram) {
           // 微信环境且无 openid，显示卡片但不自动创建订单
           this.inited = true;
+          this.payLoading = false;
         } else {
           // 其他情况：非微信移动端或有 openid 的微信环境，正常创建订单
           this.inited = true;
@@ -520,7 +571,9 @@ export default {
         done();
       };
       try {
-        this.adapter.getProducts({}, onSuccess, onError);
+        // adapter 方法签名是 (query, callback, params, errCallback)，
+        // 第 3 个参数是路径模板 bindData 用的 params，错误回调必须放第 4 个位置。
+        this.adapter.getProducts({}, onSuccess, undefined, onError);
       } catch (err) {
         onError(err);
       }
@@ -558,7 +611,7 @@ export default {
         .filter(Boolean);
     },
 
-    // 套餐副标题：与组件内置文案保持一致（50万积分 / 3亿积分）
+    // 套餐副标题：与组件内置文案保持一致（按积分数量生成）
     formatProductTips(tokens) {
       if (tokens >= 100000000) {
         return Number((tokens / 100000000).toFixed(2)) + "亿积分";
@@ -587,27 +640,24 @@ export default {
         (res) => {
           if (res.openid) {
             this.openid = res.openid;
-            sessionStorage.setItem("wechat_openid", this.openid);
-            // 清理 URL 中的 code 参数，避免重复使用
-            const newUrl = window.location.href
-              .replace(/[?&]code=[^&]*/, "")
-              .replace(/[?&]state=[^&]*/, "");
-            window.history.replaceState({}, document.title, newUrl);
-            // 检查是否有待支付的订单
-            const pendingIndex = sessionStorage.getItem("pendingProductIndex");
-            if (pendingIndex !== null) {
-              sessionStorage.removeItem("pendingProductIndex");
-              this.selected = parseInt(pendingIndex);
-              this.autoPayAfterAuth = true;
-              this.updateProductBill();
-            } else {
-              this.initComponent();
-            }
+            try {
+              localStorage.setItem("openid", this.openid);
+              sessionStorage.setItem("wechat_openid", this.openid);
+            } catch (e) {}
+            // 不在这里 history.replaceState 清掉 URL 里的 code：wx.config 签名的是
+            // 当前完整 URL，中途改 URL 会让部分微信客户端后续 chooseWXPay 因签名 URL
+            // 不一致而拉不起支付弹窗。openid 会存进 localStorage / sessionStorage，
+            // 下次进入页面直接复用，不会再次用 code 换取。
+            // 统一走 initComponent：先拉服务端套餐目录，再按 pendingProductIndex
+            // 恢复选中的套餐并自动下单（这里不能直接 updateProductBill，否则会用
+            // 本地兜底价目表去下服务端不认的旧套餐）。
+            this.initComponent();
           } else {
             this.$message.error("获取用户信息失败，请重试");
             this.initComponent();
           }
         },
+        undefined,
         (err) => {
           console.error("获取 openid 失败", err);
           this.$message.error("获取用户信息失败，请重试");
@@ -619,8 +669,27 @@ export default {
     // 跳转微信授权页面（仅公众号环境）
     redirectToAuth() {
       sessionStorage.setItem("pendingProductIndex", this.selected);
-      const currentUrl = window.location.href.split("?")[0];
-      const redirectUri = encodeURIComponent(currentUrl);
+      // 授权后要回到一个加载了 main.js 的页面（agent.html / skill.html），
+      // 只有它们的 payEntry 处理会调用 agent.vue.rechargeAccount 用 code 换 openid
+      // 并重新打开充值弹窗。首页 `/` 现在是落地页，只加载 index.js、没有 payEntry
+      // 处理逻辑，回首页会停在主页而不是续付。
+      // 若当前已经在 agent.html / skill.html 上，就保留 id / solo 等参数回本页，
+      // 这样应用上下文不会丢；其它入口统一回 skill.html。
+      let payEntryUrl;
+      try {
+        const onMainPage = /^\/(?:agent|skill)\.html$/i.test(location.pathname);
+        const url = new URL(onMainPage ? location.href : location.origin + "/skill.html");
+        url.searchParams.delete("code");
+        url.searchParams.delete("state");
+        url.searchParams.set("payEntry", "true");
+        url.searchParams.set("planId", String(this.selected));
+        url.hash = "";
+        payEntryUrl = url.toString();
+      } catch (e) {
+        payEntryUrl =
+          location.origin + "/skill.html?payEntry=true&planId=" + this.selected;
+      }
+      const redirectUri = encodeURIComponent(payEntryUrl);
       const appId = "wxfd4f37f3f8ca5dca"; // 公众号 AppID
       const authUrl = `https://open.weixin.qq.com/connect/oauth2/authorize?appid=${appId}&redirect_uri=${redirectUri}&response_type=code&scope=snsapi_base&state=PAY#wechat_redirect`;
       window.location.href = authUrl;
@@ -652,6 +721,9 @@ export default {
         console.error("微信JS-SDK加载失败");
         this.wxConfigError = true;
         this.$message.error("加载微信支付环境失败，将使用H5支付方式");
+        // 失败也要继续初始化，否则 mounted 的回调链会断在 checkWechatEnv，
+        // 组件会一直停在“加载中”（inited 永远为 false）。
+        if (typeof callback === "function") callback();
       };
       document.head.appendChild(script);
     },
@@ -688,13 +760,18 @@ export default {
               }
             });
           } else {
-            throw new Error("签名接口返回数据异常");
+            console.error("微信签名接口返回数据异常:", res);
+            this.wxConfigError = true;
+            this.$message.warning("获取支付签名失败，将使用H5支付方式");
+            if (typeof callback === "function") callback();
           }
         },
+        undefined,
         (err) => {
           console.error("获取微信签名失败", err);
           this.wxConfigError = true;
           this.$message.warning("获取支付签名失败，将使用H5支付方式");
+          if (typeof callback === "function") callback();
         }
       );
     },
@@ -836,6 +913,7 @@ export default {
 
           _self.checkWxPay(tData.out_trade_no);
         },
+        undefined,
         function (error) {
           _self.payLoading = false;
           _self.inited = true;
@@ -957,7 +1035,6 @@ export default {
         }
       } else {
         this.payLoading = false;
-        this.payDisabled = false;
         this.$message.error(data.errMsg || "支付失败");
         if (data.errMsg && data.errMsg.indexOf("cancel") !== -1) {
           this.$message.info("用户取消支付");
@@ -1062,9 +1139,19 @@ export default {
       clearTimeout(this.timer);
       const _self = this;
       this.adapter.checkWxPay({ out_trade_no: tradeNo }, function (d) {
+        d = d || {};
         _self.orderState = d.tradeState;
 
         if (d.tradeState === "SUCCESS") {
+          // 后端在认领订单时就把 tradeState 置为 SUCCESS，随后才把积分入账
+          // （status: crediting → credited）。未 credited 时先继续轮询几百毫秒，
+          // 等积分真正入账后再回调 successCallback，避免刷新右上角时拿到旧余额。
+          if (d.status && d.status !== "credited" && !d.timeout) {
+            _self.timer = setTimeout(() => {
+              _self.checkWxPay(tradeNo, 500);
+            }, 500);
+            return;
+          }
           if (typeof _self.successCallback === "function") {
             _self.successCallback(d);
           }
@@ -1097,9 +1184,11 @@ export default {
         this.tradeNo = pendingNo;
         this.checkWxPay(pendingNo, 2000);
         this.$message.info("检测到未完成的订单，正在查询支付状态...");
+        return true;
       } else {
         sessionStorage.removeItem("pendingOrderNo");
         sessionStorage.removeItem("pendingOrderTime");
+        return false;
       }
     },
   },
@@ -1111,6 +1200,39 @@ export default {
 </script>
 
 <style scoped>
+/* 充值弹窗：内容区独立滚动，支付栏固定在对话框底部 */
+.recharge-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.recharge-paybar {
+  flex: 0 0 auto;
+  margin-top: 12px;
+  padding-top: 12px;
+  padding-bottom: calc(10px + env(safe-area-inset-bottom));
+  border-top: 1px solid #e5e7eb;
+  background: #ffffff;
+  position: relative;
+  z-index: 2;
+}
+
+.recharge-qr-loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: #ffffff;
+  color: #9ca3af;
+  font-size: 12px;
+  text-align: center;
+}
+
 /* 移动端适配样式 */
 @media (max-width: 768px) {
   .tw-p-5 {
@@ -1123,6 +1245,26 @@ export default {
 
   .tw-text-lg {
     font-size: 1rem;
+  }
+
+  /* 移动端两列套餐卡：收窄内边距，积分数字随屏宽缩放，避免 320px 下换行 */
+  .recharge-card .el-card__body {
+    padding: 12px 10px;
+  }
+
+  .recharge-amount {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+    font-size: clamp(15px, 4.4vw, 20px);
+    line-height: 1.25;
+  }
+
+  .recharge-amount-unit {
+    flex: 0 0 auto;
+    margin-left: 2px;
+    font-size: 0.75rem;
   }
 }
 

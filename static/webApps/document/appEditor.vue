@@ -67,8 +67,8 @@
               <el-button
                 text
                 size="small"
-                title="复制或下载应用"
-                aria-label="复制或下载应用"
+                title="应用操作：复制、下载或设置权限"
+                aria-label="应用操作：复制、下载或设置权限"
               >
                 <el-icon>
                   <el-icon>
@@ -79,6 +79,18 @@
             </span>
             <template #dropdown>
               <el-dropdown-menu>
+                <el-dropdown-item @click="openAccessSettings">
+                  <el-icon>
+                    <lock />
+                  </el-icon>
+                  <span>权限设置</span>
+                  <span
+                    v-if="accessConfiguredCount"
+                    class="access-menu-count"
+                    aria-hidden="true"
+                    >{{ accessConfiguredCount }}</span
+                  >
+                </el-dropdown-item>
                 <el-dropdown-item @click="saveContent('saveContent', true)">
                   <el-icon>
                     <document-copy /> </el-icon
@@ -676,12 +688,186 @@
         </div>
       </template>
     </el-dialog>
+
+    <!-- 权限设置：接收人手机号 / 解锁时间 / 拆开密码持久化到当前应用记录 -->
+    <el-dialog
+      v-model="accessDialogVisible"
+      class="custom-dragging-style permission-dialog app-editor-dialog"
+      title="权限设置"
+      width="520"
+      align-center
+      :close-on-click-modal="false"
+      :close-on-press-escape="!accessSaving"
+      :show-close="!accessSaving"
+      @closed="handleAccessDialogClosed"
+    >
+      <p class="permission-dialog-lead">
+        控制谁能查看应用内容，以及什么时候可以查看。
+      </p>
+      <div class="permission-form">
+        <div class="permission-field">
+          <label for="app-access-phone">接收人手机号</label>
+          <input
+            id="app-access-phone"
+            v-model="accessForm.phone"
+            type="tel"
+            inputmode="numeric"
+            maxlength="11"
+            autocomplete="off"
+            placeholder="留空表示不限制手机号"
+          />
+          <p>只有这个手机号登录的账号才能查看；可以留空。</p>
+        </div>
+
+        <div class="permission-field">
+          <label for="app-access-unlock">解锁时间</label>
+          <input
+            id="app-access-unlock"
+            v-model="accessForm.unlockAtText"
+            type="datetime-local"
+          />
+          <p>未到时间时只显示倒计时；留空表示立即解锁。</p>
+        </div>
+
+        <div class="permission-field">
+          <label for="app-access-password">拆开密码</label>
+          <input
+            id="app-access-password"
+            v-model="accessForm.password"
+            type="password"
+            autocomplete="new-password"
+            placeholder="留空表示不修改；设置后需输入密码"
+          />
+          <p>
+            密码只保存 MurmurHash 密文，不保存明文。当前{{
+              accessSettings.hasPassword ? "已设置" : "未设置"
+            }}密码。
+          </p>
+        </div>
+
+        <label v-if="accessSettings.hasPassword" class="permission-clear">
+          <input v-model="accessForm.clearPassword" type="checkbox" />
+          <span>清除已设置的密码</span>
+        </label>
+
+        <p v-if="accessFormError" class="permission-message is-error" role="alert">
+          {{ accessFormError }}
+        </p>
+        <p
+          v-if="accessSaveMessage"
+          class="permission-message is-success"
+          role="status"
+        >
+          {{ accessSaveMessage }}
+        </p>
+      </div>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button :disabled="accessSaving" @click="closeAccessSettings"
+            >取消</el-button
+          >
+          <el-button
+            type="primary"
+            :loading="accessSaving"
+            :disabled="accessSaving"
+            @click="saveAccessSettings"
+            >{{ accessSaving ? "保存中…" : "保存权限设置" }}</el-button
+          >
+        </div>
+      </template>
+    </el-dialog>
+
+    <!-- 访问控制：非作者未满足接收人 / 解锁时间 / 拆开密码时，不渲染应用内容 -->
+    <div
+      v-if="!accessAllowed"
+      class="access-gate"
+      :class="'is-' + (accessBlockReason || 'blocked')"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="app-access-gate-title"
+    >
+      <div class="access-gate-card">
+        <span class="access-gate-eyebrow">PRIVATE APP · 仅限授权访问</span>
+        <h3 id="app-access-gate-title" class="access-gate-title">
+          {{ accessGateTitle }}
+        </h3>
+        <p class="access-gate-desc">{{ accessGateMessage }}</p>
+
+        <div
+          v-if="accessBlockReason === 'time'"
+          class="access-gate-countdown"
+          aria-live="polite"
+        >
+          <div class="access-gate-clock">
+            <b>{{ accessCountdown.days }}</b><span>天</span>
+          </div>
+          <div class="access-gate-clock">
+            <b>{{ accessCountdown.hours }}</b><span>时</span>
+          </div>
+          <div class="access-gate-clock">
+            <b>{{ accessCountdown.minutes }}</b><span>分</span>
+          </div>
+          <div class="access-gate-clock">
+            <b>{{ accessCountdown.seconds }}</b><span>秒</span>
+          </div>
+        </div>
+
+        <form
+          v-else-if="accessBlockReason === 'password'"
+          class="access-gate-password"
+          @submit.prevent="submitAccessPassword"
+        >
+          <label for="app-access-gate-password">拆开密码</label>
+          <div class="access-gate-password-row">
+            <input
+              id="app-access-gate-password"
+              v-model="accessPasswordInput"
+              type="password"
+              autocomplete="off"
+              placeholder="输入作者设置的密码"
+            />
+            <button type="submit">解锁查看</button>
+          </div>
+          <p
+            v-if="accessPasswordError"
+            class="access-gate-password-error"
+            role="alert"
+          >
+            {{ accessPasswordError }}
+          </p>
+        </form>
+
+        <p v-else class="access-gate-account">
+          当前账号：{{ accessCurrentAccountLabel }}
+        </p>
+
+        <p class="access-gate-foot">
+          <template v-if="accessSettings.maskedPhone">
+            接收人 {{ accessSettings.maskedPhone }} · 只有 TA 能查看
+          </template>
+          <template v-else>满足解锁条件后即可查看。</template>
+        </p>
+      </div>
+    </div>
   </div>
 </template>
 
 <script>
 export default {
   data() {
+    let cachedSettings = {};
+    try {
+      cachedSettings = JSON.parse(localStorage.currentSettings || "{}") || {};
+    } catch (e) {
+      cachedSettings = {};
+    }
+    if (
+      !cachedSettings ||
+      typeof cachedSettings !== "object" ||
+      Array.isArray(cachedSettings)
+    ) {
+      cachedSettings = {};
+    }
     return {
       // 模式 & 高亮相关
       editMode: false, // false = 使用模式，true = 编辑模式
@@ -784,9 +970,23 @@ export default {
       },
       flag: WebTool.adjustSize([false, false, true]),
       documentMeta: {},
-      currentSettings: {
-        publishStatus: false,
+      currentSettings: Object.assign({ publishStatus: false }, cachedSettings),
+      // 权限设置：接收人手机号 / 解锁时间 / 拆开密码（只存哈希）
+      accessDialogVisible: false,
+      accessSaving: false,
+      accessFormError: "",
+      accessSaveMessage: "",
+      accessForm: {
+        phone: "",
+        unlockAtText: "",
+        password: "",
+        clearPassword: false,
       },
+      accessNow: Date.now(),
+      accessUnlocked: false,
+      accessPasswordInput: "",
+      accessPasswordError: "",
+      accessAccounts: [],
       priceOptions: [0, 1000, 2000, 5000, 10000, 20000],
       isPartner: false,
       isPreviewing: false,
@@ -847,10 +1047,22 @@ export default {
     });
     // 支持极简工作流
     this.setupWorkflow();
+    this.refreshAccessSession();
+    this._accessClock = setInterval(() => {
+      this.accessNow = Date.now();
+    }, 1000);
   },
   beforeUnmount() {
     // 组件销毁时清理未关闭的加载遮罩，避免遮罩残留。
     this.hideDialogLoading();
+    if (this._accessClock) {
+      clearInterval(this._accessClock);
+      this._accessClock = null;
+    }
+    if (this._accessCloseTimer) {
+      clearTimeout(this._accessCloseTimer);
+      this._accessCloseTimer = null;
+    }
   },
   computed: {
     // 当前应用配置名：优先取容器下发的 currentApp，其次取全局 publishInfo
@@ -945,6 +1157,124 @@ export default {
     showAppTitle() {
       return this.inIframe || !this.hasEditPermission;
     },
+    accessSettings() {
+      let raw =
+        (this.currentSettings && this.currentSettings.access) || {};
+      if (typeof raw === "string") {
+        try {
+          raw = JSON.parse(raw) || {};
+        } catch (e) {
+          raw = {};
+        }
+      }
+      if (!raw || typeof raw !== "object") raw = {};
+      const phone = this.normalizeAccessPhone(
+        raw.recipientPhone || raw.phone || ""
+      );
+      const hash = String(raw.passwordHash || "").trim();
+      return {
+        recipientPhone: phone,
+        unlockAt: Number(raw.unlockAt) || 0,
+        passwordHash: hash,
+        hasPassword: !!hash,
+        maskedPhone: this.maskAccessPhone(phone),
+      };
+    },
+    accessEnabled() {
+      const config = this.accessSettings;
+      return !!(
+        config.recipientPhone ||
+        config.unlockAt > 0 ||
+        config.passwordHash
+      );
+    },
+    accessRecipientMatch() {
+      const target = this.accessSettings.recipientPhone;
+      if (!target) return true;
+      const accounts = this.accessAccounts || [];
+      return accounts.indexOf(target) !== -1;
+    },
+    accessBlockReason() {
+      if (this.hasEditPermission) return "";
+      if (!this.accessEnabled) return "";
+      if (!this.accessRecipientMatch) return "recipient";
+      if (this.accessSettings.unlockAt > this.accessNow) return "time";
+      if (this.accessSettings.passwordHash && !this.accessUnlocked) {
+        return "password";
+      }
+      return "";
+    },
+    accessAllowed() {
+      return !this.accessBlockReason;
+    },
+    accessCurrentAccountLabel() {
+      const accounts = this.accessAccounts || [];
+      if (!accounts.length) return "未登录";
+      return this.maskAccessPhone(accounts[0]);
+    },
+    accessCountdown() {
+      const total = Math.max(0, this.accessSettings.unlockAt - this.accessNow);
+      const pad = (value) => String(value).padStart(2, "0");
+      return {
+        days: pad(Math.floor(total / 86400000)),
+        hours: pad(Math.floor((total % 86400000) / 3600000)),
+        minutes: pad(Math.floor((total % 3600000) / 60000)),
+        seconds: pad(Math.floor((total % 60000) / 1000)),
+      };
+    },
+    accessUnlockLabel() {
+      const stamp = this.accessSettings.unlockAt;
+      if (!stamp) return "";
+      const date = new Date(stamp);
+      const pad = (value) => String(value).padStart(2, "0");
+      return (
+        date.getFullYear() +
+        "年" +
+        (date.getMonth() + 1) +
+        "月" +
+        date.getDate() +
+        "日 " +
+        pad(date.getHours()) +
+        ":" +
+        pad(date.getMinutes())
+      );
+    },
+    accessGateTitle() {
+      const reason = this.accessBlockReason;
+      if (reason === "time") return "还没到解锁时间";
+      if (reason === "password") return "这个应用已加锁";
+      if (reason === "recipient") return "当前账号没有查看权限";
+      return "暂时无法查看这个应用";
+    },
+    accessGateMessage() {
+      const reason = this.accessBlockReason;
+      if (reason === "time") {
+        return (
+          "这个应用将在 " +
+          this.accessUnlockLabel +
+          " 解锁，请稍后再来。"
+        );
+      }
+      if (reason === "password") {
+        return "输入作者设置的访问密码，才能查看应用内容。";
+      }
+      if (reason === "recipient") {
+        return (
+          "这个应用仅限 " +
+          (this.accessSettings.maskedPhone || "指定接收人") +
+          " 查看，请用接收人手机号登录后再打开。"
+        );
+      }
+      return "当前账号暂时不能查看这个应用。";
+    },
+    accessConfiguredCount() {
+      const config = this.accessSettings;
+      return (
+        (config.recipientPhone ? 1 : 0) +
+        (config.unlockAt ? 1 : 0) +
+        (config.passwordHash ? 1 : 0)
+      );
+    },
   },
   watch: {
     // 切回使用模式时，清除高亮
@@ -957,6 +1287,9 @@ export default {
       } else {
         $(appArea).find("[data-has-dialog=true]").attr("dialogDisabled", true);
       }
+    },
+    accessAllowed(value) {
+      if (value) this.mountPreviewApp();
     },
   },
   methods: {
@@ -973,6 +1306,311 @@ export default {
       return window.WebTool && typeof window.WebTool.sanitizeHtml === "function"
         ? window.WebTool.sanitizeHtml(html)
         : html;
+    },
+    normalizeAccessPhone(value) {
+      let digits = String(value || "").replace(/\D/g, "");
+      if (digits.length === 13 && digits.indexOf("86") === 0) {
+        digits = digits.slice(2);
+      }
+      return digits;
+    },
+    maskAccessPhone(value) {
+      const digits = this.normalizeAccessPhone(value);
+      if (!digits) return "";
+      if (digits.length <= 4) return digits;
+      return digits.slice(0, 3) + "****" + digits.slice(-4);
+    },
+    formatAccessInput(stamp) {
+      const time = Number(stamp) || 0;
+      if (!time) return "";
+      const date = new Date(time);
+      const pad = (value) => String(value).padStart(2, "0");
+      return (
+        date.getFullYear() +
+        "-" +
+        pad(date.getMonth() + 1) +
+        "-" +
+        pad(date.getDate()) +
+        "T" +
+        pad(date.getHours()) +
+        ":" +
+        pad(date.getMinutes())
+      );
+    },
+    hashAccessPassword(value) {
+      const text = String(value === undefined || value === null ? "" : value);
+      if (!text) return "";
+      try {
+        const hashApi =
+          typeof MurmurHash !== "undefined"
+            ? MurmurHash
+            : (typeof window !== "undefined" ? window.MurmurHash : null);
+        if (hashApi && typeof hashApi.rule === "function") {
+          const normalized =
+            typeof text.normalize === "function" ? text.normalize("NFC") : text;
+          return String(hashApi.rule(normalized, 31));
+        }
+      } catch (e) {
+        /* 哈希不可用时由保存 / 校验流程给出明确提示 */
+      }
+      return "";
+    },
+    readAccessAccounts(serverData) {
+      const list = [];
+      const push = (value) => {
+        const phone = this.normalizeAccessPhone(value);
+        if (phone && list.indexOf(phone) === -1) list.push(phone);
+      };
+      const source =
+        serverData && typeof serverData === "object"
+          ? (serverData.data && typeof serverData.data === "object"
+            ? serverData.data
+            : serverData)
+          : null;
+      const serverAccountFields = source
+        ? [
+          source.account,
+          source.phone,
+          source.mobile,
+          source.username,
+          source.name,
+        ].filter(Boolean)
+        : [];
+      if (serverAccountFields.length) {
+        /* 服务端登录态是权威来源：有服务端账号时不再混入可能属于上一个账号的本地缓存 */
+        push(source.account);
+        push(source.phone);
+        push(source.mobile);
+        push(source.username);
+        push(source.name);
+        return list;
+      }
+      try {
+        push(localStorage.getItem("account"));
+        push(localStorage.getItem("userName"));
+      } catch (e) {
+        /* 忽略存储异常 */
+      }
+      try {
+        const info = JSON.parse(localStorage.getItem("userInfo") || "{}");
+        if (info && typeof info === "object") {
+          push(info.account);
+          push(info.phone);
+          push(info.mobile);
+          push(info.username);
+          push(info.name);
+        }
+      } catch (e) {
+        /* userInfo 损坏时只用其他来源 */
+      }
+      return list;
+    },
+    refreshAccessSession() {
+      const localAccounts = this.readAccessAccounts();
+      if (!this.accessAccounts.length && localAccounts.length) {
+        this.accessAccounts = localAccounts;
+      }
+      const api =
+        typeof window !== "undefined" ? window.aigcInterface : null;
+      if (
+        !this.accessSettings.recipientPhone ||
+        this.hasEditPermission ||
+        !api ||
+        typeof api.getUserInfo !== "function"
+      ) {
+        return;
+      }
+      let token = "";
+      try {
+        token = localStorage.getItem("transweb-token") || "";
+      } catch (e) {
+        token = "";
+      }
+      if (!token || this._accessSessionPending) return;
+      const seq = Number(this._accessSessionSeq || 0) + 1;
+      this._accessSessionSeq = seq;
+      this._accessSessionPending = true;
+      try {
+        api.getUserInfo((response) => {
+          if (seq !== this._accessSessionSeq) return;
+          this._accessSessionPending = false;
+          if (!response || Number(response.ret) !== 0 || !response.data) {
+            return;
+          }
+          this.applyAccessSession(response.data);
+        });
+      } catch (e) {
+        if (seq === this._accessSessionSeq) {
+          this._accessSessionPending = false;
+        }
+      }
+    },
+    applyAccessSession(data) {
+      const info =
+        data && data.data && typeof data.data === "object"
+          ? data.data
+          : data || {};
+      this.accessAccounts = this.readAccessAccounts(info);
+      /* 登录回调不一定同步 account / userInfo，这里顺手补齐，保证手机号比对可用 */
+      try {
+        if (info.account) {
+          localStorage.setItem("account", String(info.account));
+        }
+        const oldInfo = JSON.parse(localStorage.getItem("userInfo") || "{}");
+        localStorage.setItem(
+          "userInfo",
+          JSON.stringify(Object.assign({}, oldInfo || {}, info))
+        );
+      } catch (e) {
+        /* 隐私模式 / 存储禁用时忽略 */
+      }
+    },
+    openAccessSettings() {
+      if (!this.hasEditPermission) return;
+      const config = this.accessSettings;
+      this.accessForm = {
+        phone: config.recipientPhone || "",
+        unlockAtText: this.formatAccessInput(config.unlockAt),
+        password: "",
+        clearPassword: false,
+      };
+      this.accessFormError = "";
+      this.accessSaveMessage = "";
+      this.accessPasswordInput = "";
+      this.accessPasswordError = "";
+      this.accessDialogVisible = true;
+    },
+    closeAccessSettings() {
+      if (this.accessSaving) return;
+      if (this._accessCloseTimer) {
+        clearTimeout(this._accessCloseTimer);
+        this._accessCloseTimer = null;
+      }
+      this.accessDialogVisible = false;
+      this.accessFormError = "";
+      this.accessSaveMessage = "";
+      this.accessForm.password = "";
+    },
+    handleAccessDialogClosed() {
+      if (this._accessCloseTimer) {
+        clearTimeout(this._accessCloseTimer);
+        this._accessCloseTimer = null;
+      }
+      this.accessFormError = "";
+      this.accessSaveMessage = "";
+      this.accessForm.password = "";
+      this.accessForm.clearPassword = false;
+    },
+    saveAccessSettings() {
+      if (this.accessSaving) return;
+      if (!this.hasEditPermission) {
+        this.accessFormError = "只有当前应用的创建者可以设置权限。";
+        return;
+      }
+      const phone = this.normalizeAccessPhone(this.accessForm.phone);
+      if (phone && phone.length !== 11) {
+        this.accessFormError = "接收人手机号需要是 11 位手机号，或留空。";
+        return;
+      }
+      let unlockAt = 0;
+      const unlockText = String(this.accessForm.unlockAtText || "").trim();
+      if (unlockText) {
+        const stamp = new Date(unlockText).getTime();
+        if (!isFinite(stamp) || stamp <= 0) {
+          this.accessFormError = "解锁时间格式不正确，请重新选择。";
+          return;
+        }
+        unlockAt = stamp;
+      }
+      const previousHash = this.accessSettings.passwordHash;
+      let passwordHash = previousHash;
+      const password = String(this.accessForm.password || "");
+      if (this.accessForm.clearPassword) passwordHash = "";
+      if (password.trim()) {
+        if (password.trim().length < 4) {
+          this.accessFormError = "拆开密码至少需要 4 个字符。";
+          return;
+        }
+        passwordHash = this.hashAccessPassword(password.trim());
+        if (!passwordHash) {
+          this.accessFormError =
+            "当前环境缺少 MurmurHash，无法加密密码，请刷新后重试。";
+          return;
+        }
+      }
+      const documentId =
+        WebTool.urlQuery(location.href, "id") ||
+        (this.documentMeta && this.documentMeta.documentId) ||
+        "";
+      if (!documentId) {
+        this.accessFormError =
+          "未找到当前应用记录，无法保存权限设置；请刷新页面后重试。";
+        return;
+      }
+      const nextAccess = {
+        recipientPhone: phone,
+        unlockAt: unlockAt,
+        passwordHash: passwordHash,
+      };
+      this.accessSaving = true;
+      this.accessFormError = "";
+      this.accessSaveMessage = "";
+      this.setDocumentAttribute(
+        {
+          key: "access",
+          value: nextAccess,
+        },
+        () => {
+          this.accessSaving = false;
+          this.currentSettings.access = nextAccess;
+          try {
+            const cached = JSON.parse(
+              localStorage.currentSettings || "{}"
+            ) || {};
+            cached.access = nextAccess;
+            localStorage.currentSettings = JSON.stringify(cached);
+          } catch (e) {
+            /* localStorage 不可用时忽略，页面内状态已更新 */
+          }
+          if (previousHash !== passwordHash) {
+            this.accessUnlocked = false;
+            this.accessPasswordInput = "";
+            this.accessPasswordError = "";
+          }
+          this.accessSaveMessage = "权限设置已保存。";
+          this.accessForm.password = "";
+          this.accessForm.clearPassword = false;
+          if (this._accessCloseTimer) clearTimeout(this._accessCloseTimer);
+          this._accessCloseTimer = setTimeout(() => {
+            this._accessCloseTimer = null;
+            if (!this.accessSaving) this.accessDialogVisible = false;
+          }, 900);
+        },
+        () => {
+          this.accessSaving = false;
+          this.accessFormError = "权限设置保存失败，请稍后重试。";
+        }
+      );
+    },
+    submitAccessPassword() {
+      const input = String(this.accessPasswordInput || "").trim();
+      if (!input) {
+        this.accessPasswordError = "请输入拆开密码。";
+        return;
+      }
+      const hash = this.hashAccessPassword(input);
+      if (!hash) {
+        this.accessPasswordError =
+          "当前环境缺少 MurmurHash，无法校验密码，请刷新后重试。";
+        return;
+      }
+      if (hash === this.accessSettings.passwordHash) {
+        this.accessUnlocked = true;
+        this.accessPasswordInput = "";
+        this.accessPasswordError = "";
+      } else {
+        this.accessPasswordError = "密码不正确，请再试一次。";
+      }
     },
     entryResultItem(documentId, dataId, from) {
       let params = WebTool.urlQuery(location.href);
@@ -1524,11 +2162,25 @@ export default {
     },
     init() {
       // 初始化方法，未来可扩展
+      let storedSettings = {};
       try {
-        this.updateAppItem();
+        storedSettings =
+          JSON.parse(localStorage.currentSettings || "{}") || {};
       } catch (e) {
-        this.changeDescription = "请修复异常: " + e;
+        storedSettings = {};
       }
+      if (
+        !storedSettings ||
+        typeof storedSettings !== "object" ||
+        Array.isArray(storedSettings)
+      ) {
+        storedSettings = {};
+      }
+      this.currentSettings = Object.assign(
+        { publishStatus: false },
+        storedSettings
+      );
+      this.mountPreviewApp();
       let userInfo = JSON.parse(localStorage.userInfo || "{}");
 
       if (userInfo.role && userInfo.role.indexOf("partner") !== -1) {
@@ -1536,7 +2188,16 @@ export default {
       } else {
         this.isPartner = false;
       }
-      this.currentSettings = JSON.parse(localStorage.currentSettings || "{}");
+    },
+    mountPreviewApp() {
+      if (this._previewMounted || !this.accessAllowed) return;
+      this._previewMounted = true;
+      try {
+        this.updateAppItem();
+      } catch (e) {
+        this._previewMounted = false;
+        this.changeDescription = "请修复异常: " + e;
+      }
     },
     updateAppItem(flag) {
       let elem = this.$refs.appContentItem;
@@ -1592,7 +2253,7 @@ export default {
         download: true,
       });
     },
-    setDocumentAttribute(attr, callback) {
+    setDocumentAttribute(attr, callback, errorCallback) {
       attr = attr || {};
       attr.table = "pptItem";
       attr.cKey = "documentId";
@@ -1611,6 +2272,9 @@ export default {
             type: "warning",
             message: _self.$t("operationFailedTips"),
           });
+          if (typeof errorCallback === "function") {
+            errorCallback(tData);
+          }
         }
       });
     },
@@ -3533,7 +4197,292 @@ export default {
   line-height: 1.65;
 }
 
+/* ==========================================================================
+   权限设置：顶部第一个下拉菜单入口 + 设置对话框 + 非授权访问 Gate
+   ========================================================================== */
+.access-menu-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-left: 6px;
+  border-radius: 9px;
+  background: #c33a1e;
+  color: #ffffff;
+  font-size: 11px;
+  line-height: 1;
+}
+
+.permission-dialog-lead {
+  margin: 0 0 18px;
+  color: #505a5f;
+  font-size: 0.95rem;
+  line-height: 1.6;
+}
+
+.permission-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.permission-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.permission-field label {
+  color: #0b0c0c;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.permission-field input {
+  width: 100%;
+  height: 44px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  border: 2px solid #0b0c0c;
+  border-radius: 0;
+  background: #ffffff;
+  color: #0b0c0c;
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  outline: none;
+}
+
+.permission-field input:focus {
+  outline: 3px solid #ffdd00;
+  outline-offset: 0;
+}
+
+.permission-field p {
+  margin: 0;
+  color: #505a5f;
+  font-size: 0.8125rem;
+  line-height: 1.55;
+}
+
+.permission-clear {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  color: #505a5f;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  cursor: pointer;
+}
+
+.permission-clear input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #1a1a1e;
+}
+
+.permission-message {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid;
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.permission-message.is-error {
+  border-color: #d3a19b;
+  background: #fdf3f1;
+  color: #8f2318;
+}
+
+.permission-message.is-success {
+  border-color: #a9c9b6;
+  background: #f1f8f3;
+  color: #1f5c43;
+}
+
+.access-gate {
+  position: absolute;
+  inset: 0;
+  z-index: 1800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  padding: 24px;
+  overflow: auto;
+  background: var(--muse-bg, #fafafc);
+}
+
+.access-gate-card {
+  width: 100%;
+  max-width: 520px;
+  box-sizing: border-box;
+  padding: 34px 32px 28px;
+  border: 1px solid #ded7c7;
+  border-top: 3px solid #c33a1e;
+  background: #fcfaf3;
+  box-shadow: 0 24px 64px -28px rgba(20, 15, 9, 0.48);
+}
+
+.access-gate-eyebrow {
+  display: block;
+  margin-bottom: 10px;
+  color: #b23a2b;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+}
+
+.access-gate-title {
+  margin: 0 0 10px;
+  color: #1e1a14;
+  font-family: "Songti SC", "Noto Serif SC", "Source Han Serif SC", Georgia,
+    serif;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.access-gate-desc {
+  margin: 0;
+  color: #6f6252;
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.access-gate-countdown {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.access-gate-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 10px 4px;
+  border: 1px solid #e6ddce;
+  background: #fffdf8;
+}
+
+.access-gate-clock b {
+  color: #1e1a14;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.access-gate-clock span {
+  color: #9a8d7b;
+  font-size: 11px;
+  line-height: 1.3;
+}
+
+.access-gate-password {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 22px;
+}
+
+.access-gate-password > label {
+  color: #4a3b2a;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.access-gate-password-row {
+  display: flex;
+  gap: 8px;
+}
+
+.access-gate-password-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 40px;
+  box-sizing: border-box;
+  padding: 0 10px;
+  border: 1px solid #ded7c7;
+  border-radius: 0;
+  background: #fffdf8;
+  color: #241d14;
+  font-family: inherit;
+  font-size: 14px;
+  outline: none;
+}
+
+.access-gate-password-row input:focus {
+  border-color: #1f5c43;
+  box-shadow: 0 0 0 3px rgba(31, 92, 67, 0.1);
+}
+
+.access-gate-password-row button {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid #b23a2b;
+  border-radius: 0;
+  background: #b23a2b;
+  color: #fffdf8;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.access-gate-password-row button:hover {
+  background: #9a2f22;
+  border-color: #9a2f22;
+}
+
+.access-gate-password-error {
+  margin: 0;
+  color: #8f2318;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.access-gate-account {
+  margin: 20px 0 0;
+  color: #6f6252;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.access-gate-foot {
+  margin: 22px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #ece3d3;
+  color: #9a8d7b;
+  font-size: 11px;
+  line-height: 1.6;
+}
+
 @media (max-width: 640px) {
+  .access-gate {
+    padding: 16px;
+  }
+
+  .access-gate-card {
+    padding: 26px 20px 22px;
+  }
+
+  .access-gate-title {
+    font-size: 22px;
+  }
+
   .app-editor-dialog.el-dialog,
   .app-editor-dialog.knowledge-dialog.el-dialog {
     width: calc(100vw - 24px) !important;

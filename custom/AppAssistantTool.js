@@ -58,7 +58,9 @@ const ACTION_SCOPES = {
   "tools.createDraft": ["tools:write", "doc:write", "ai:chat"],
   "tools.revise": ["tools:write", "doc:write", "ai:chat"],
   "tools.publish": ["tools:write", "doc:write", "ai:chat"],
+  "tools.publishTo": ["tools:write", "doc:write", "ai:chat"],
   "tools.unpublish": ["tools:write", "doc:write", "ai:chat"],
+  "tools.delete": ["tools:write", "doc:write"],
   "tools.run": ["tools:run", "ai:chat"],
   "works.list": ["works:read", "doc:read"],
   "works.get": ["works:read", "doc:read"],
@@ -66,6 +68,9 @@ const ACTION_SCOPES = {
   "works.revise": ["works:write", "doc:write", "ai:chat"],
   "works.fork": ["works:write", "doc:write", "ai:chat"],
   "works.restore": ["works:write", "doc:write", "ai:chat"],
+  "works.publishTo": ["works:write", "doc:write", "ai:chat"],
+  "works.setVisibility": ["works:write", "doc:write"],
+  "works.delete": ["works:write", "doc:write"],
   "runs.get": ["tools:read", "doc:read"],
   "operations.get": ["tools:read", "works:read", "doc:read"],
 };
@@ -78,7 +83,9 @@ const SUPPORTED_ACTIONS = new Set([
   "tools.createDraft",
   "tools.revise",
   "tools.publish",
+  "tools.publishTo",
   "tools.unpublish",
+  "tools.delete",
   "tools.run",
   "works.list",
   "works.get",
@@ -86,6 +93,9 @@ const SUPPORTED_ACTIONS = new Set([
   "works.revise",
   "works.fork",
   "works.restore",
+  "works.publishTo",
+  "works.setVisibility",
+  "works.delete",
   "runs.get",
 ]);
 
@@ -93,11 +103,16 @@ const MUTATING_ACTIONS = new Set([
   "tools.createDraft",
   "tools.revise",
   "tools.publish",
+  "tools.publishTo",
   "tools.unpublish",
+  "tools.delete",
   "tools.run",
   "works.revise",
   "works.fork",
   "works.restore",
+  "works.publishTo",
+  "works.setVisibility",
+  "works.delete",
 ]);
 
 const CONFIRMATION_ACTIONS = new Set(MUTATING_ACTIONS);
@@ -376,6 +391,27 @@ function confirmationSummary(action, params) {
   }
   if (action === "works.restore") {
     return `把作品 ${params.workId} 恢复到修订 ${params.sourceRevisionId}。恢复会新增一条修订，不删除当前修订。`;
+  }
+  if (action === "tools.publishTo") {
+    return `将工具 ${params.toolId} 的版本 ${
+      params.versionId
+    } 发布（覆盖）到工具 ${params.targetToolId}。目标工具会新增一个版本并成为当前草稿与已发布版本，旧版本仍保留。`;
+  }
+  if (action === "works.publishTo") {
+    return `将作品 ${params.workId} 的修订 ${
+      params.revisionId
+    } 发布（覆盖）到作品 ${params.targetWorkId}。目标作品会新增一条当前修订，旧修订仍保留。`;
+  }
+  if (action === "works.setVisibility") {
+    return `把作品 ${params.workId} 的可见性改为 ${
+      params.visibility === "public" ? "公开可访问" : "不共享（仅自己可见）"
+    }。只改变访问权限，不新增修订，也不修改内容。`;
+  }
+  if (action === "tools.delete") {
+    return `删除工具 ${params.toolId}（包含草稿与已发布版本）。删除后工作台不再显示该工具，已生成的作品仍会保留，但无法再从这些作品继续修改。`;
+  }
+  if (action === "works.delete") {
+    return `删除作品 ${params.workId} 及其全部修订。删除后工作台不再显示该作品，页面无法撤销。`;
   }
   return `执行 ${action}。该动作会产生状态变更，确认后才开始执行。`;
 }
@@ -934,12 +970,62 @@ function validateToolPublishParams(params, unpublish) {
   }
 }
 
+function validateToolPublishToParams(params) {
+  assertAllowedKeys(params, [
+    "toolId",
+    "versionId",
+    "targetToolId",
+    "expectedTargetDraftVersionId",
+    "expectedTargetPublishedVersionId",
+  ]);
+  requireString(params.toolId, "toolId", 1, 128);
+  requireString(params.versionId, "versionId", 1, 128);
+  requireString(params.targetToolId, "targetToolId", 1, 128);
+  if (
+    params.expectedTargetDraftVersionId !== null &&
+    typeof params.expectedTargetDraftVersionId !== "string"
+  ) {
+    throw invalid("expectedTargetDraftVersionId 必须是版本 ID 或 null。");
+  }
+  if (
+    params.expectedTargetPublishedVersionId !== null &&
+    typeof params.expectedTargetPublishedVersionId !== "string"
+  ) {
+    throw invalid("expectedTargetPublishedVersionId 必须是版本 ID 或 null。");
+  }
+}
+
+function validateToolDeleteParams(params) {
+  assertAllowedKeys(params, ["toolId"]);
+  requireString(params.toolId, "toolId", 1, 128);
+}
+
+function hiddenWorkflowToolIds() {
+  const flow = (appConfig && appConfig.aigcAppFlow) || {};
+  const ids = [];
+  const add = function (id) {
+    if (typeof id === "string" && id.trim()) ids.push(id.trim());
+  };
+  Object.keys(flow).forEach(function (key) {
+    add(flow[key]);
+  });
+  // 编辑器工具同样只用于中间生成，不属于工作台作品。
+  add(appConfig && appConfig.vueCodeEditor);
+  add(appConfig && appConfig.promptEditor);
+  return Array.from(new Set(ids));
+}
+
 function workBaseMatch(ctx, params) {
   const and = [
     { _delete: { $ne: true } },
     { recordType: { $nin: NON_WORK_RECORD_TYPES } },
     { type: { $ne: "aigcTool" } },
   ];
+  // aigcWorkflow（aigcAppFlow）与编辑器的中间过程作品不作为作品展示。
+  const hiddenIds = hiddenWorkflowToolIds();
+  if (hiddenIds.length) {
+    and.push({ documentId: { $nin: hiddenIds } });
+  }
   if (params.toolId) and.push({ documentId: String(params.toolId) });
   if (params.query) {
     const re = regexFor(params.query);
@@ -968,9 +1054,14 @@ async function readWorkGroup(ctx, workId) {
   const text = String(workId || "");
   let found = null;
   if (/^[0-9a-f]{24}$/i.test(text)) {
-    found = await col.findOne({ _id: new ObjectId(text) });
+    found = await col.findOne({
+      _id: new ObjectId(text),
+      _delete: { $ne: true },
+    });
   }
-  if (!found) found = await col.findOne({ workId: text });
+  if (!found) {
+    found = await col.findOne({ workId: text, _delete: { $ne: true } });
+  }
   if (!found) return null;
 
   const rootId = Model.workIdFromRecord(found);
@@ -981,6 +1072,7 @@ async function readWorkGroup(ctx, workId) {
   const records = await col
     .find({
       $or: or,
+      _delete: { $ne: true },
       recordType: { $nin: NON_WORK_RECORD_TYPES },
       type: { $ne: "aigcTool" },
     })
@@ -1006,6 +1098,62 @@ function buildWorkFromGroup(group) {
   });
 }
 
+async function attachWorkToolNames(ctx, works) {
+  const list = (Array.isArray(works) ? works : [works]).filter(
+    (work) => work && work.source && work.source.toolId
+  );
+  if (!list.length) return works;
+  const ids = Array.from(
+    new Set(list.map((work) => String(work.source.toolId)))
+  );
+  const or = [];
+  for (const id of ids) {
+    or.push({ documentId: id });
+    if (/^[0-9a-f]{24}$/i.test(id)) or.push({ _id: new ObjectId(id) });
+  }
+  let docs = [];
+  try {
+    docs = await ctx.database
+      .collection("pptItem")
+      .find(
+        { $or: or, _delete: { $ne: true } },
+        {
+          projection: {
+            _id: 1,
+            documentId: 1,
+            title: 1,
+            name: 1,
+            folderName: 1,
+            publishStatus: 1,
+            appAssistantVersioned: 1,
+            appAssistantVisibility: 1,
+            appAssistantPublishedVersionId: 1,
+          },
+        }
+      )
+      .toArray();
+  } catch (error) {
+    // 工具名称只是作品列表的展示信息，查询失败时不阻断作品读取。
+    return works;
+  }
+  const names = new Map();
+  for (const doc of docs) {
+    const owned = (ctx.folderValues || []).some(
+      (value) => String(value) === String(doc.folderName || "")
+    );
+    // 公开作品可能来自非公开工具：只有调用者拥有的工具，或本来就
+    // 对所有账号可访问的工具，才把工具名称写进作品来源。
+    if (!owned && !Model.toolAccessibleByOther(doc)) continue;
+    const name = Model.clampText(doc && (doc.title || doc.name), 120, "未命名工具");
+    if (name) names.set(Model.toolIdFromDoc(doc), name);
+  }
+  for (const work of list) {
+    const name = names.get(String(work.source.toolId));
+    if (name) work.source.toolName = name;
+  }
+  return works;
+}
+
 function validateToolsSearchParams(params) {
   assertAllowedKeys(params, [
     "query",
@@ -1015,6 +1163,8 @@ function validateToolsSearchParams(params) {
     "includeArchived",
     "cursor",
     "limit",
+    "agent",
+    "appName",
   ]);
   if (params.query !== undefined && typeof params.query !== "string") {
     throw invalid("query 必须是字符串。");
@@ -1034,6 +1184,8 @@ function validateToolsSearchParams(params) {
   optionalBoolean(params.callableOnly, "callableOnly");
   optionalBoolean(params.includeArchived, "includeArchived");
   optionalString(params.cursor, "cursor", 1000);
+  optionalString(params.agent, "agent", 128);
+  optionalString(params.appName, "appName", 128);
   normalizeLimit(params.limit);
 }
 
@@ -1086,6 +1238,10 @@ async function toolsSearch(ctx, params) {
   if (Array.isArray(params.tags)) {
     for (const tag of params.tags) and.push({ tags: regexFor(tag) });
   }
+  const agent = optionalString(params.agent, "agent", 128);
+  if (agent) and.push({ appAgent: agent });
+  const appName = optionalString(params.appName, "appName", 128);
+  if (appName) and.push({ appName });
   const docs = await ctx.database
     .collection("pptItem")
     .find({ $and: and })
@@ -1301,11 +1457,18 @@ function extractGatewayPayload(payload) {
     );
   }
   const pointsCost = Number(usage.pointsCost);
+  const debugInfo =
+    payload.__appAssistantDebug && typeof payload.__appAssistantDebug === "object"
+      ? payload.__appAssistantDebug
+      : {};
   return {
     text,
     recordId,
     pointsCost: Number.isFinite(pointsCost) ? pointsCost : undefined,
     usage,
+    prompt: typeof debugInfo.prompt === "string" ? debugInfo.prompt : "",
+    reasoning:
+      typeof debugInfo.reasoning === "string" ? debugInfo.reasoning : "",
   };
 }
 
@@ -1320,7 +1483,7 @@ async function defaultInvokeGateway({
   documentId,
   context,
   promptOverride,
-}) {
+}, onProgress) {
   const gpt = require("../interface/gpt.js");
   const doc = await ctx.database
     .collection("pptItem")
@@ -1333,6 +1496,8 @@ async function defaultInvokeGateway({
     folderName: ctx.session.folderName,
     apiName: doc.apiName || defaults.apiName,
     model: doc.model || defaults.model,
+    // 仅应用助手调试运行需要回传过程提示与推理文本。
+    __appAssistantDebug: true,
   };
   if (typeof promptOverride === "string" && promptOverride.trim()) {
     // aiGatewayRequest uses body.content ahead of the document prompt.
@@ -1356,6 +1521,20 @@ async function defaultInvokeGateway({
       return gatewayReq.headers[String(name).toLowerCase()] || "";
     },
   };
+
+  if (typeof onProgress === "function") {
+    return defaultInvokeGatewayStreaming(
+      gpt,
+      gatewayReq,
+      ctx,
+      {
+        model: body.model,
+        documentId: doc.documentId || documentId,
+        rootAccount: doc.rootAccount,
+      },
+      onProgress
+    );
+  }
 
   let resolveResponse;
   let settled = false;
@@ -1442,9 +1621,252 @@ async function defaultInvokeGateway({
   return extractGatewayPayload(response.payload);
 }
 
+/**
+ * 调试运行使用流式网关：一边接收模型增量，一边把 reasoning_content
+ * 交给调用方（动作层 SSE）实时转发给工作台。
+ */
+async function defaultInvokeGatewayStreaming(
+  gpt,
+  gatewayReq,
+  ctx,
+  pricing,
+  onProgress
+) {
+  const { EventEmitter } = require("events");
+  const streamReq = Object.assign(new EventEmitter(), gatewayReq);
+  let jsonPayload = null;
+  let rawBuffer = "";
+  let contentText = "";
+  let reasoningText = "";
+  let promptText = "";
+  let recordId = "";
+  let finalUsage = null;
+  let streamError = null;
+
+  function consumeChunk(chunk) {
+    rawBuffer += String(chunk);
+    let boundary = rawBuffer.indexOf("\n\n");
+    while (boundary >= 0) {
+      const block = rawBuffer.slice(0, boundary);
+      rawBuffer = rawBuffer.slice(boundary + 2);
+      boundary = rawBuffer.indexOf("\n\n");
+      const dataLines = block
+        .split(/\r?\n/)
+        .filter((line) => line.indexOf("data:") === 0)
+        .map((line) => line.slice(5).trim());
+      if (!dataLines.length) continue;
+      const raw = dataLines.join("\n");
+      if (raw === "[DONE]") continue;
+      let event;
+      try {
+        event = JSON.parse(raw);
+      } catch (e) {
+        continue;
+      }
+      if (!event || typeof event !== "object") continue;
+      if (event.recordId) recordId = String(event.recordId);
+      if (typeof event.prompt === "string") {
+        promptText = event.prompt;
+        try {
+          onProgress({ type: "prompt", text: promptText });
+        } catch (e) {
+          // 进度回调失败不能中断模型生成。
+        }
+      }
+      if (
+        typeof event.reasoning_content === "string" &&
+        event.reasoning_content
+      ) {
+        reasoningText += event.reasoning_content;
+        try {
+          onProgress({
+            type: "reasoning",
+            text: reasoningText,
+            delta: event.reasoning_content,
+          });
+        } catch (e) {
+          // 进度回调失败不能中断模型生成。
+        }
+      }
+      if (typeof event.content === "string" && event.content) {
+        contentText += event.content;
+        try {
+          onProgress({
+            type: "content",
+            text: contentText,
+            delta: event.content,
+          });
+        } catch (e) {
+          // 进度回调失败不能中断模型生成。
+        }
+      }
+      if (event.final && event.usage && typeof event.usage === "object") {
+        finalUsage = event.usage;
+      }
+      if (event.error) {
+        streamError = {
+          code:
+            event.ret === 2 || event.code === "BALANCE_EXHAUSTED"
+              ? "INSUFFICIENT_POINTS"
+              : "INTERNAL_ERROR",
+          message:
+            event.message ||
+            (typeof event.error === "string" ? event.error : "模型生成失败。"),
+        };
+      }
+      if (event.ret === 2) {
+        streamError = streamError || {};
+        streamError.code = "INSUFFICIENT_POINTS";
+        streamError.message =
+          streamError.message || event.message || "积分余额不足。";
+      }
+    }
+  }
+
+  const streamRes = Object.assign(new EventEmitter(), {
+    statusCode: 200,
+    headersSent: false,
+    writableEnded: false,
+    setHeader() {
+      return this;
+    },
+    getHeader() {
+      return undefined;
+    },
+    removeHeader() {
+      return this;
+    },
+    flushHeaders() {},
+    flush() {},
+    write(chunk) {
+      consumeChunk(chunk);
+      return true;
+    },
+    status(code) {
+      this.statusCode = code;
+      return this;
+    },
+    json(payload) {
+      jsonPayload = payload;
+      this.writableEnded = true;
+      return this;
+    },
+    send(payload) {
+      return this.json(payload);
+    },
+    end() {
+      this.writableEnded = true;
+      return this;
+    },
+  });
+
+  const timeoutMs = Math.max(
+    1000,
+    Number(process.env.APP_ASSISTANT_GATEWAY_TIMEOUT_MS) || 360000
+  );
+  let timer;
+  try {
+    await Promise.race([
+      gpt.aiStreamRequest.callback(
+        streamReq,
+        streamRes,
+        ctx.dbInfo,
+        ctx.dbClient
+      ),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          try {
+            streamReq.emit("close");
+          } catch (e) {
+            // 已关闭时忽略。
+          }
+          reject(
+            new AppAssistantError(
+              "INTERNAL_ERROR",
+              "等待模型生成结果超时。",
+              500,
+              null,
+              true
+            )
+          );
+        }, timeoutMs);
+      }),
+    ]);
+  } catch (error) {
+    if (error instanceof AppAssistantError) throw error;
+    throw new AppAssistantError(
+      "INTERNAL_ERROR",
+      "调用现有生成接口失败：" + (error && error.message ? error.message : "未知错误")
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (jsonPayload) {
+    if (jsonPayload.ret === 2) {
+      throw new AppAssistantError(
+        "INSUFFICIENT_POINTS",
+        jsonPayload.message || "积分余额不足。",
+        402
+      );
+    }
+    throw new AppAssistantError(
+      "INTERNAL_ERROR",
+      jsonPayload.message || jsonPayload.error || "模型生成失败。"
+    );
+  }
+  if (streamError) {
+    throw new AppAssistantError(
+      streamError.code || "INTERNAL_ERROR",
+      streamError.message || "模型生成失败。",
+      streamError.code === "INSUFFICIENT_POINTS" ? 402 : 500
+    );
+  }
+  if (!contentText.trim()) {
+    throw new AppAssistantError(
+      "VALIDATION_FAILED",
+      "模型接口返回成功，但没有生成内容。",
+      422
+    );
+  }
+  if (!/^[0-9a-f]{24}$/i.test(recordId)) {
+    throw new AppAssistantError(
+      "INTERNAL_ERROR",
+      "模型接口没有返回可保存的作品记录 ID。"
+    );
+  }
+
+  const usage = Object.assign({}, finalUsage || {});
+  let pointsCost = 0;
+  try {
+    pointsCost = gpt.Billing.priceForTokens(
+      usage,
+      pricing,
+      ctx.session.folderName
+    ).total;
+  } catch (e) {
+    pointsCost = 0;
+  }
+  usage.pointsCost = pointsCost;
+  return {
+    text: contentText,
+    recordId,
+    pointsCost,
+    usage,
+    prompt: promptText,
+    reasoning: reasoningText,
+  };
+}
+
 function gatewayInvoker(ctx, deps) {
   if (deps && typeof deps.invokeGateway === "function") {
-    return deps.invokeGateway;
+    return (input) =>
+      deps.invokeGateway(
+        input,
+        deps && typeof deps.onProgress === "function"
+          ? deps.onProgress
+          : undefined
+      );
   }
   return async (input) => {
     if (process.env.APP_ASSISTANT_GATEWAY_MOCK) {
@@ -1454,7 +1876,12 @@ function gatewayInvoker(ctx, deps) {
         pointsCost: 0,
       };
     }
-    return defaultInvokeGateway(input);
+    return defaultInvokeGateway(
+      input,
+      deps && typeof deps.onProgress === "function"
+        ? deps.onProgress
+        : undefined
+    );
   };
 }
 
@@ -1616,7 +2043,8 @@ async function toolsRun(ctx, params, deps, request) {
       recordId: generated.recordId,
       documentId: tool.id,
       resultText: generated.text,
-      isShare: false,
+      // 新建作品默认公开可访问；用户可在工作台作品列表中手动设为「不共享」。
+      isShare: true,
       workId: String(generated.recordId),
       revisionNumber: 1,
       parentRevisionId: null,
@@ -1644,6 +2072,13 @@ async function toolsRun(ctx, params, deps, request) {
               ? Number(generated.pointsCost)
               : 0,
           },
+          prompt:
+            typeof generated.prompt === "string" ? generated.prompt : "",
+          reasoning:
+            typeof generated.reasoning === "string"
+              ? generated.reasoning
+              : "",
+          result: String(generated.text || ""),
           completedAt: new Date(),
         },
       }
@@ -2001,6 +2436,165 @@ async function toolsPublish(ctx, params) {
   return Model.toTool(await findTool(ctx, toolId));
 }
 
+async function toolsPublishTo(ctx, params) {
+  validateToolPublishToParams(params);
+  const sourceToolId = params.toolId.trim();
+  const targetToolId = params.targetToolId.trim();
+  let sourceDoc = await findTool(ctx, sourceToolId);
+  if (!sourceDoc) {
+    throw new AppAssistantError("NOT_FOUND", "工具不存在或当前账号不可见。");
+  }
+  if (!isOwner(ctx, sourceDoc)) {
+    throw new AppAssistantError(
+      "FORBIDDEN",
+      "只有工具所有者可以发布（覆盖）工具版本。"
+    );
+  }
+  let targetDoc = await findTool(ctx, targetToolId);
+  if (!targetDoc) {
+    throw new AppAssistantError("NOT_FOUND", "目标工具不存在或当前账号不可见。");
+  }
+  if (!isOwner(ctx, targetDoc)) {
+    throw new AppAssistantError(
+      "FORBIDDEN",
+      "只有目标工具的所有者可以发布（覆盖）它。"
+    );
+  }
+  const sourceId = Model.toolIdFromDoc(sourceDoc);
+  const targetId = Model.toolIdFromDoc(targetDoc);
+  if (
+    sourceId === targetId ||
+    String(sourceDoc._id || "") === String(targetDoc._id || "")
+  ) {
+    throw invalid("源工具和目标工具不能是同一个工具。");
+  }
+
+  const sourceEnsured = await ensureBaselineVersion(ctx, sourceDoc);
+  sourceDoc = sourceEnsured.doc;
+  let versionId = String(params.versionId);
+  if (sourceEnsured.migrated) {
+    const legacyId =
+      sourceEnsured.legacyVersionId || Model.toolVersionIdFor(sourceToolId);
+    if (versionId === legacyId) versionId = sourceEnsured.baselineVersionId;
+  }
+  const sourceVersion = await findVersionDoc(ctx, versionId);
+  if (!sourceVersion || sourceVersion.toolId !== sourceId) {
+    throw new AppAssistantError("NOT_FOUND", "要发布的工具版本不存在。");
+  }
+  if (
+    !sourceVersion.validation ||
+    sourceVersion.validation.status !== "passed"
+  ) {
+    throw new AppAssistantError(
+      "VALIDATION_FAILED",
+      "源版本尚未通过校验，不能发布（覆盖）。",
+      422,
+      { checks: (sourceVersion.validation && sourceVersion.validation.checks) || [] }
+    );
+  }
+
+  const targetEnsured = await ensureBaselineVersion(ctx, targetDoc);
+  targetDoc = targetEnsured.doc;
+  let expectedDraft = normalizePublishedPointer(
+    params.expectedTargetDraftVersionId
+  );
+  let expectedPublished = normalizePublishedPointer(
+    params.expectedTargetPublishedVersionId
+  );
+  if (targetEnsured.migrated) {
+    const legacyId =
+      targetEnsured.legacyVersionId ||
+      Model.toolVersionIdFor(targetToolId);
+    if (expectedDraft === legacyId) {
+      expectedDraft = targetEnsured.baselineVersionId;
+    }
+    if (expectedPublished === legacyId) {
+      expectedPublished = targetEnsured.baselineVersionId;
+    }
+  }
+  const actualDraft = normalizePublishedPointer(
+    targetDoc.appAssistantDraftVersionId
+  );
+  const actualPublished = normalizePublishedPointer(
+    targetDoc.appAssistantPublishedVersionId
+  );
+  if (expectedDraft !== actualDraft || expectedPublished !== actualPublished) {
+    throw new AppAssistantError(
+      "VERSION_CONFLICT",
+      "目标工具的版本指针已经变化，请先读取最新状态。",
+      409,
+      {
+        targetToolId,
+        expectedTargetDraftVersionId: expectedDraft,
+        actualTargetDraftVersionId: actualDraft,
+        expectedTargetPublishedVersionId: expectedPublished,
+        actualTargetPublishedVersionId: actualPublished,
+      }
+    );
+  }
+
+  const nextNumber =
+    Math.max(1, Number(targetDoc.appAssistantLatestVersionNumber) || 1) + 1;
+  const implementation = sourceVersion.implementation || {};
+  const visibility = targetDoc.appAssistantVisibility || "private";
+  const sourceTool = Model.toTool(sourceDoc);
+  const now = Date.now();
+  const newVersion = await createVersionDoc(ctx, {
+    id: newToolVersionId(),
+    toolId: targetId,
+    versionNumber: nextNumber,
+    parentVersionId: actualDraft || actualPublished || null,
+    manifest: sourceVersion.manifest,
+    prompt: implementation.prompt || "",
+    componentCode: implementation.componentCode || "",
+    dependencies: implementation.dependencies || [],
+    validation: sourceVersion.validation,
+    contentHash: sourceVersion.contentHash,
+    createdBy: ctx.actor,
+    changeSummary: `从工具 ${sourceId} 的版本 v${sourceVersion.versionNumber} 发布（覆盖）。`,
+  });
+  const update = {
+    appAssistantDraftVersionId: newVersion.id,
+    appAssistantPublishedVersionId: newVersion.id,
+    appAssistantLatestVersionNumber: nextNumber,
+    publishStatus: visibility === "public" ? "true" : "false",
+    prompt: implementation.prompt || "",
+    name: sourceTool.name,
+    title: sourceTool.name,
+    description: sourceTool.summary,
+    introduce: sourceTool.summary,
+    tags: sourceDoc.tags === undefined ? sourceTool.tags : sourceDoc.tags,
+    time: now,
+    updateTime: now,
+  };
+  if (visibility === "public") update.publishTime = now;
+  const result = await ctx.database.collection("pptItem").updateOne(
+    {
+      _id: targetDoc._id,
+      _delete: { $ne: true },
+      appAssistantDraftVersionId: actualDraft,
+      appAssistantPublishedVersionId: actualPublished,
+    },
+    { $set: update }
+  );
+  const changed =
+    Number(result.modifiedCount) ||
+    Number(result.result && result.result.nModified) ||
+    0;
+  if (!changed) {
+    await ctx.database
+      .collection(COLLECTION_TOOL_VERSION)
+      .deleteOne({ id: newVersion.id })
+      .catch(() => {});
+    throw new AppAssistantError(
+      "VERSION_CONFLICT",
+      "目标工具的版本指针已经变化，请先读取最新状态。",
+      409
+    );
+  }
+  return Model.toTool(await findTool(ctx, targetToolId));
+}
+
 async function toolsUnpublish(ctx, params) {
   validateToolPublishParams(params, true);
   const toolId = params.toolId.trim();
@@ -2055,6 +2649,37 @@ async function toolsUnpublish(ctx, params) {
     );
   }
   return Model.toTool(await findTool(ctx, toolId));
+}
+
+async function toolsDelete(ctx, params) {
+  validateToolDeleteParams(params);
+  const toolId = params.toolId.trim();
+  const doc = await findTool(ctx, toolId);
+  if (!doc) {
+    throw new AppAssistantError("NOT_FOUND", "工具不存在或当前账号不可见。");
+  }
+  if (!isOwner(ctx, doc)) {
+    throw new AppAssistantError("FORBIDDEN", "只有工具所有者可以删除工具。");
+  }
+  const id = Model.toolIdFromDoc(doc);
+  const result = await ctx.database.collection("pptItem").updateOne(
+    { _id: doc._id, _delete: { $ne: true } },
+    {
+      $set: {
+        _delete: true,
+        appAssistantDeletedAt: new Date().toISOString(),
+        appAssistantDeletedBy: ctx.actor,
+      },
+    }
+  );
+  const changed =
+    Number(result.modifiedCount) ||
+    Number(result.result && result.result.nModified) ||
+    0;
+  if (!changed) {
+    throw new AppAssistantError("NOT_FOUND", "工具不存在或已被删除。");
+  }
+  return { id, deleted: true };
 }
 
 function validateWorksListParams(params) {
@@ -2129,6 +2754,7 @@ async function worksList(ctx, params) {
   if (params.outputKind) {
     items = items.filter((work) => work.outputKind === params.outputKind);
   }
+  await attachWorkToolNames(ctx, items);
   return {
     items,
     nextCursor: groups.length > limit ? encodeCursor(skip + limit) : null,
@@ -2155,8 +2781,10 @@ async function worksGet(ctx, params) {
       throw new AppAssistantError("NOT_FOUND", "作品修订不存在或当前账号不可见。");
     }
   }
+  const work = buildWorkFromGroup(group);
+  await attachWorkToolNames(ctx, [work]);
   return {
-    work: buildWorkFromGroup(group),
+    work,
     revision: Model.toWorkRevision(selected),
   };
 }
@@ -2222,9 +2850,7 @@ async function worksRevise(ctx, params, deps, request) {
   if (!sourceDocumentId) {
     throw new AppAssistantError("NOT_EDITABLE", "该作品没有可用的源工具。");
   }
-  const toolDoc = await ctx.database
-    .collection("pptItem")
-    .findOne({ documentId: sourceDocumentId });
+  const toolDoc = await findTool(ctx, sourceDocumentId);
   if (!toolDoc) {
     throw new AppAssistantError("NOT_EDITABLE", "作品的源工具已不存在。");
   }
@@ -2301,8 +2927,10 @@ async function worksRevise(ctx, params, deps, request) {
     current: record,
     revisionCount: group.revisionCount + 1,
   };
+  const work = buildWorkFromGroup(latestGroup);
+  await attachWorkToolNames(ctx, [work]);
   return {
-    work: buildWorkFromGroup(latestGroup),
+    work,
     revision: Model.toWorkRevision(record),
   };
 }
@@ -2350,7 +2978,8 @@ async function worksFork(ctx, params) {
     baseId: "default",
     recordId: newId.toHexString(),
     type: "uploadText",
-    isShare: "false",
+    // 分叉也是新建作品：默认公开可访问，可随后设为不共享。
+    isShare: "true",
     workId: newId.toHexString(),
     revisionNumber: 1,
     parentRevisionId: null,
@@ -2376,8 +3005,10 @@ async function worksFork(ctx, params) {
     if (record[key] === undefined) delete record[key];
   }
   await ctx.database.collection("questionData").insertOne(record);
+  const work = Model.toWork(record, { revisionCount: 1, createdAtMs: now });
+  await attachWorkToolNames(ctx, [work]);
   return {
-    work: Model.toWork(record, { revisionCount: 1, createdAtMs: now }),
+    work,
     revision: Model.toWorkRevision(record),
   };
 }
@@ -2396,6 +3027,94 @@ function validateWorksRestoreParams(params) {
     1,
     128
   );
+}
+
+function validateWorksPublishToParams(params) {
+  assertAllowedKeys(params, [
+    "workId",
+    "revisionId",
+    "targetWorkId",
+    "expectedTargetRevisionId",
+  ]);
+  requireString(params.workId, "workId", 1, 128);
+  requireString(params.revisionId, "revisionId", 1, 128);
+  requireString(params.targetWorkId, "targetWorkId", 1, 128);
+  requireString(
+    params.expectedTargetRevisionId,
+    "expectedTargetRevisionId",
+    1,
+    128
+  );
+}
+
+function validateWorksSetVisibilityParams(params) {
+  assertAllowedKeys(params, ["workId", "visibility"]);
+  requireString(params.workId, "workId", 1, 128);
+  const visibility = requireString(params.visibility, "visibility", 1, 20);
+  if (visibility !== "private" && visibility !== "public") {
+    throw invalid("visibility 只支持 private 或 public。");
+  }
+}
+
+async function worksSetVisibility(ctx, params) {
+  validateWorksSetVisibilityParams(params);
+  const workId = params.workId.trim();
+  const group = await readWorkGroup(ctx, workId);
+  if (!group || !canReadWork(ctx, group)) {
+    throw new AppAssistantError("NOT_FOUND", "作品不存在或当前账号不可见。");
+  }
+  if (!isOwner(ctx, group.current)) {
+    throw new AppAssistantError("FORBIDDEN", "只有作品所有者可以修改可见性。");
+  }
+  const isShare = params.visibility === "public" ? "true" : "false";
+  await ctx.database
+    .collection("questionData")
+    .updateMany(
+      { _id: { $in: group.records.map((record) => record._id) } },
+      { $set: { isShare } }
+    );
+  const latest = (await readWorkGroup(ctx, workId)) || group;
+  const work = buildWorkFromGroup(latest);
+  await attachWorkToolNames(ctx, [work]);
+  return { work };
+}
+
+function validateWorksDeleteParams(params) {
+  assertAllowedKeys(params, ["workId"]);
+  requireString(params.workId, "workId", 1, 128);
+}
+
+async function worksDelete(ctx, params) {
+  validateWorksDeleteParams(params);
+  const workId = params.workId.trim();
+  const group = await readWorkGroup(ctx, workId);
+  if (!group || !canReadWork(ctx, group)) {
+    throw new AppAssistantError("NOT_FOUND", "作品不存在或当前账号不可见。");
+  }
+  if (!isOwner(ctx, group.current)) {
+    throw new AppAssistantError("FORBIDDEN", "只有作品所有者可以删除作品。");
+  }
+  const revisionIds = group.records.map((record) => record._id);
+  const result = await ctx.database
+    .collection("questionData")
+    .updateMany(
+      { _id: { $in: revisionIds }, _delete: { $ne: true } },
+      {
+        $set: {
+          _delete: true,
+          appAssistantDeletedAt: new Date().toISOString(),
+          appAssistantDeletedBy: ctx.actor,
+        },
+      }
+    );
+  const changed =
+    Number(result.modifiedCount) ||
+    Number(result.result && result.result.nModified) ||
+    0;
+  if (!changed) {
+    throw new AppAssistantError("NOT_FOUND", "作品不存在或已被删除。");
+  }
+  return { id: group.workId, deleted: true, revisionCount: changed };
 }
 
 async function worksRestore(ctx, params) {
@@ -2480,8 +3199,121 @@ async function worksRestore(ctx, params) {
       current: record,
       revisionCount: group.revisionCount + 1,
     };
+  const work = buildWorkFromGroup(latest);
+  await attachWorkToolNames(ctx, [work]);
   return {
-    work: buildWorkFromGroup(latest),
+    work,
+    revision: Model.toWorkRevision(record),
+  };
+}
+
+async function worksPublishTo(ctx, params) {
+  validateWorksPublishToParams(params);
+  const sourceWorkId = params.workId.trim();
+  const sourceRevisionId = params.revisionId.trim();
+  const targetWorkId = params.targetWorkId.trim();
+  const expectedTargetRevisionId = params.expectedTargetRevisionId.trim();
+  const sourceGroup = await readWorkGroup(ctx, sourceWorkId);
+  if (!sourceGroup || !canReadWork(ctx, sourceGroup)) {
+    throw new AppAssistantError("NOT_FOUND", "源作品不存在或当前账号不可见。");
+  }
+  const sourceRevision = sourceGroup.records.find(
+    (record) => String(record._id) === sourceRevisionId
+  );
+  if (!sourceRevision) {
+    throw new AppAssistantError("NOT_FOUND", "要发布的作品修订不存在。");
+  }
+  if (!isOwner(ctx, sourceRevision)) {
+    throw new AppAssistantError(
+      "FORBIDDEN",
+      "只有作品所有者可以发布（覆盖）作品修订。"
+    );
+  }
+  const targetGroup = await readWorkGroup(ctx, targetWorkId);
+  if (!targetGroup || !canReadWork(ctx, targetGroup)) {
+    throw new AppAssistantError("NOT_FOUND", "目标作品不存在或当前账号不可见。");
+  }
+  if (!isOwner(ctx, targetGroup.current)) {
+    throw new AppAssistantError(
+      "FORBIDDEN",
+      "只有目标作品的所有者可以发布（覆盖）它。"
+    );
+  }
+  if (String(sourceGroup.workId) === String(targetGroup.workId)) {
+    throw invalid("源作品和目标作品不能是同一个作品。");
+  }
+  const actualTargetRevisionId = String(targetGroup.current._id);
+  if (actualTargetRevisionId !== expectedTargetRevisionId) {
+    throw new AppAssistantError(
+      "REVISION_CONFLICT",
+      "目标作品的修订已经变化，请先读取最新版本。",
+      409,
+      {
+        targetWorkId,
+        expectedTargetRevisionId,
+        actualTargetRevisionId,
+      }
+    );
+  }
+
+  const now = Date.now();
+  const newId = new ObjectId();
+  const nextNumber =
+    Math.max(
+      1,
+      ...targetGroup.records.map(
+        (record) => Number(record.revisionNumber) || 1
+      )
+    ) + 1;
+  const result = String(sourceRevision.result || "");
+  const record = {
+    _id: newId,
+    folderName: targetGroup.current.folderName || ctx.folderName,
+    account: targetGroup.current.account || ctx.session.account,
+    documentId: sourceRevision.documentId || targetGroup.current.documentId || "",
+    result,
+    versionId: sourceRevision.versionId || Model.resultVersionId(result),
+    baseId: sourceRevision.baseId || "default",
+    recordId: newId.toHexString(),
+    type: "uploadText",
+    isShare: Model.isTrue(targetGroup.current.isShare) ? "true" : "false",
+    workId: targetGroup.workId,
+    revisionNumber: nextNumber,
+    parentRevisionId: String(targetGroup.current._id),
+    revisionOrigin: "published",
+    title: Model.deriveWorkTitle(sourceRevision),
+    description: Model.deriveWorkDescription(sourceRevision),
+    tags: Model.normalizeTags(sourceRevision.tags),
+    appAssistantToolVersionId: sourceRevision.appAssistantToolVersionId,
+    appAssistantInput:
+      sourceRevision.appAssistantInput &&
+      typeof sourceRevision.appAssistantInput === "object"
+        ? sourceRevision.appAssistantInput
+        : null,
+    appAssistantSourceInterface: ctx.sourceInterface,
+    appAssistantActor: ctx.actor,
+    appAssistantCreatedAt: now,
+    appAssistantCompletedAt: now,
+    appAssistantPublishedFromWorkId: sourceGroup.workId,
+    appAssistantPublishedFromRevisionId: sourceRevisionId,
+    changeSummary: `从作品 ${sourceGroup.workId} 的修订 ${sourceRevisionId} 发布（覆盖）。`,
+    _time: now,
+  };
+  for (const key of Object.keys(record)) {
+    if (record[key] === undefined) delete record[key];
+  }
+  await ctx.database.collection("questionData").insertOne(record);
+  const latest =
+    (await readWorkGroup(ctx, targetGroup.workId)) || {
+      ...targetGroup,
+      records: [...targetGroup.records, record],
+      current: record,
+      revisionCount: targetGroup.revisionCount + 1,
+    };
+  const work = buildWorkFromGroup(latest);
+  await attachWorkToolNames(ctx, [work]);
+  return {
+    work,
     revision: Model.toWorkRevision(record),
   };
 }
@@ -2517,8 +3349,15 @@ function resultRefForAction(action, data) {
       draftVersionId: data.draftVersion.id,
     };
   }
-  if (action === "tools.publish" || action === "tools.unpublish") {
+  if (
+    action === "tools.publish" ||
+    action === "tools.publishTo" ||
+    action === "tools.unpublish"
+  ) {
     return { kind: "toolState", toolId: data.id };
+  }
+  if (action === "tools.delete") {
+    return { kind: "toolDeleted", toolId: data.id };
   }
   if (action === "tools.run") {
     return { kind: "run", runId: data.id };
@@ -2526,12 +3365,23 @@ function resultRefForAction(action, data) {
   if (
     action === "works.revise" ||
     action === "works.fork" ||
-    action === "works.restore"
+    action === "works.restore" ||
+    action === "works.publishTo"
   ) {
     return {
       kind: "workRevision",
       recordId: data.revision.id,
       workId: data.work.id,
+    };
+  }
+  if (action === "works.setVisibility") {
+    return { kind: "workState", workId: data.work.id };
+  }
+  if (action === "works.delete") {
+    return {
+      kind: "workDeleted",
+      workId: data.id,
+      revisionCount: data.revisionCount,
     };
   }
   return null;
@@ -2552,12 +3402,19 @@ async function replayFor(action, ledger, ctx) {
       draftVersion: Model.toToolVersionSummaryFromDoc(versionDoc),
     };
   }
-  if (action === "tools.publish" || action === "tools.unpublish") {
+  if (
+    action === "tools.publish" ||
+    action === "tools.publishTo" ||
+    action === "tools.unpublish"
+  ) {
     const toolDoc = ref.toolId ? await findTool(ctx, ref.toolId) : null;
     if (!toolDoc) {
       throw new AppAssistantError("NOT_FOUND", "幂等记录对应的工具不存在。");
     }
     return Model.toTool(toolDoc);
+  }
+  if (action === "tools.delete") {
+    return { id: ref.toolId, deleted: true };
   }
   if (action === "tools.run") {
     if (ref.runId) {
@@ -2577,7 +3434,8 @@ async function replayFor(action, ledger, ctx) {
   if (
     action === "works.revise" ||
     action === "works.fork" ||
-    action === "works.restore"
+    action === "works.restore" ||
+    action === "works.publishTo"
   ) {
     let record = null;
     if (ref.recordId && /^[0-9a-f]{24}$/i.test(ref.recordId)) {
@@ -2590,9 +3448,25 @@ async function replayFor(action, ledger, ctx) {
     }
     const group = await readWorkGroup(ctx, ref.workId || Model.workIdFromRecord(record));
     if (!group) throw new AppAssistantError("NOT_FOUND", "作品不存在。");
+    const work = buildWorkFromGroup(group);
+    await attachWorkToolNames(ctx, [work]);
     return {
-      work: buildWorkFromGroup(group),
+      work,
       revision: Model.toWorkRevision(record),
+    };
+  }
+  if (action === "works.setVisibility") {
+    const group = ref.workId ? await readWorkGroup(ctx, ref.workId) : null;
+    if (!group) throw new AppAssistantError("NOT_FOUND", "作品不存在。");
+    const work = buildWorkFromGroup(group);
+    await attachWorkToolNames(ctx, [work]);
+    return { work };
+  }
+  if (action === "works.delete") {
+    return {
+      id: ref.workId,
+      deleted: true,
+      revisionCount: Number(ref.revisionCount) || 0,
     };
   }
   throw new AppAssistantError("INTERNAL_ERROR", "该动作缺少幂等结果映射。");
@@ -2609,8 +3483,14 @@ function preflightAction(action, params) {
     case "tools.publish":
       validateToolPublishParams(params, false);
       break;
+    case "tools.publishTo":
+      validateToolPublishToParams(params);
+      break;
     case "tools.unpublish":
       validateToolPublishParams(params, true);
+      break;
+    case "tools.delete":
+      validateToolDeleteParams(params);
       break;
     case "tools.run":
       validateToolsRunParams(params);
@@ -2623,6 +3503,15 @@ function preflightAction(action, params) {
       break;
     case "works.restore":
       validateWorksRestoreParams(params);
+      break;
+    case "works.publishTo":
+      validateWorksPublishToParams(params);
+      break;
+    case "works.setVisibility":
+      validateWorksSetVisibilityParams(params);
+      break;
+    case "works.delete":
+      validateWorksDeleteParams(params);
       break;
     default:
       break;
@@ -2650,8 +3539,12 @@ async function executeAction(action, params, ctx, deps, request) {
     }
     case "tools.publish":
       return { data: await toolsPublish(ctx, params) };
+    case "tools.publishTo":
+      return { data: await toolsPublishTo(ctx, params) };
     case "tools.unpublish":
       return { data: await toolsUnpublish(ctx, params) };
+    case "tools.delete":
+      return { data: await toolsDelete(ctx, params) };
     case "tools.run": {
       const data = await toolsRun(ctx, params, deps, req);
       return { data };
@@ -2670,6 +3563,12 @@ async function executeAction(action, params, ctx, deps, request) {
       return { data: await worksFork(ctx, params) };
     case "works.restore":
       return { data: await worksRestore(ctx, params) };
+    case "works.publishTo":
+      return { data: await worksPublishTo(ctx, params) };
+    case "works.setVisibility":
+      return { data: await worksSetVisibility(ctx, params) };
+    case "works.delete":
+      return { data: await worksDelete(ctx, params) };
     case "runs.get":
       return { data: await runsGet(ctx, params) };
     default:
@@ -2681,9 +3580,21 @@ async function executeAction(action, params, ctx, deps, request) {
   }
 }
 
+function writeActionStreamEvent(res, payload) {
+  if (!res || res.writableEnded || typeof res.write !== "function") return false;
+  try {
+    res.write("data: " + JSON.stringify(payload) + "\n\n");
+    if (typeof res.flush === "function") res.flush();
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
 async function handleAction(req, res, dbInfo, db, deps) {
   const meta = { requestId: requestId(), apiVersion: "v1" };
   res.setHeader("X-Request-Id", meta.requestId);
+  let streamStarted = false;
   try {
     const body = asObject(req.body, "请求体");
     assertAllowedKeys(body, ["action", "params", "reason"]);
@@ -2691,6 +3602,10 @@ async function handleAction(req, res, dbInfo, db, deps) {
       throw invalid("未知 action。");
     }
     const action = body.action;
+    const wantsStream =
+      action === "tools.run" &&
+      typeof req.get === "function" &&
+      String(req.get("x-appassistant-stream") || "").trim() === "1";
     const params = asObject(body.params || {}, "params");
     if (body.reason !== undefined && typeof body.reason !== "string") {
       throw invalid("reason 必须是字符串。");
@@ -2821,10 +3736,29 @@ async function handleAction(req, res, dbInfo, db, deps) {
         return;
       }
 
+      let actionDeps = deps;
+      if (wantsStream) {
+        res.statusCode = 200;
+        res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache, no-transform");
+        res.setHeader("Connection", "keep-alive");
+        res.setHeader("X-Accel-Buffering", "no");
+        if (typeof res.flushHeaders === "function") res.flushHeaders();
+        if (typeof res.write === "function") res.write(": connected\n\n");
+        streamStarted = true;
+        actionDeps = Object.assign({}, deps || {}, {
+          onProgress: function (event) {
+            if (event && typeof event === "object") {
+              writeActionStreamEvent(res, event);
+            }
+          },
+        });
+      }
+
       const request = { idempotencyKey, requestHash };
       let outcome;
       try {
-        outcome = await executeAction(action, params, ctx, deps, request);
+        outcome = await executeAction(action, params, ctx, actionDeps, request);
       } catch (error) {
         try {
           await finishLedger(ctx, idempotencyKey, {
@@ -2855,6 +3789,16 @@ async function handleAction(req, res, dbInfo, db, deps) {
           ledgerError
         );
       }
+      if (streamStarted) {
+        writeActionStreamEvent(res, {
+          type: "result",
+          ok: true,
+          data: outcome.data,
+          meta: { ...meta, replayed: false },
+        });
+        if (!res.writableEnded) res.end();
+        return;
+      }
       res.status(200).json({
         ok: true,
         data: outcome.data,
@@ -2882,15 +3826,31 @@ async function handleAction(req, res, dbInfo, db, deps) {
     if (!known) {
       console.error("[appAssistant] action failed:", meta.requestId, error);
     }
+    const errorPayload = {
+      code,
+      message,
+      retryable: known ? !!error.retryable : false,
+      ...(known && error.details !== null ? { details: error.details } : {}),
+    };
+    if (streamStarted) {
+      if (!res.writableEnded) {
+        writeActionStreamEvent(res, {
+          type: "error",
+          error: errorPayload,
+          meta,
+        });
+        try {
+          res.end();
+        } catch (e) {
+          // 客户端可能已断开。
+        }
+      }
+      return;
+    }
     if (res.headersSent || res.writableEnded) return;
     res.status(status).json({
       ok: false,
-      error: {
-        code,
-        message,
-        retryable: known ? !!error.retryable : false,
-        ...(known && error.details !== null ? { details: error.details } : {}),
-      },
+      error: errorPayload,
       meta,
     });
   }
@@ -2907,9 +3867,11 @@ module.exports = {
   toolsGet,
   toolsGetVersion,
   toolsListVersions,
+  toolsDelete,
   worksList,
   worksGet,
   worksListRevisions,
+  worksDelete,
   runsGet,
   __private: {
     encodeCursor,
@@ -2920,5 +3882,9 @@ module.exports = {
     readWorkGroup,
     defaultInvokeGateway,
     hasScope,
+    // 首页公开目录复用同一套公开条件与作品过滤规则，避免首页和动作层
+    // 对「公开工具 / 公开作品」的判定发生漂移。两项只供服务端内部使用。
+    publicToolCondition,
+    workBaseMatch,
   },
 };

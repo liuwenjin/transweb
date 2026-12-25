@@ -435,6 +435,13 @@ app.use(express.static("static", {
       res.setHeader("Cache-Control", "private, no-store");
       return;
     }
+    // 工作台页面、脚本、样式强耦合且仍在频繁迭代：1 小时强缓存会让新 HTML
+    // 配上旧 JS（或反过来），出现 bindStatic 读取 null 的 TypeError。
+    // 这里统一走协商缓存，保证三者同时更新。
+    if (reqPath === "/workspace.js" || reqPath === "/workspace.css") {
+      res.setHeader("Cache-Control", "no-cache");
+      return;
+    }
     var ext = path.extname(filePath).toLowerCase();
     if (ext === ".html") {
       // 独立应用入口（skill.html / agent.html?solo=true&id=…）允许 1 分钟强缓存，
@@ -953,8 +960,12 @@ function creditTokens(order) {
       db.collection("account").updateOne(
         { folderName: { $in: [folderName, Number(folderName)] } },
         { $inc: { tokenLimit: tokens } },
-        function (err) {
+        function (err, result) {
           if (err) return reject(err);
+          // 找不到账号时不能继续写流水并标记已入账，否则用户付了钱但余额没有增加。
+          if (!result || !result.matchedCount) {
+            return reject(new Error("充值账户不存在，无法入账: " + (folderName || "(empty)")));
+          }
           db.collection("pointsBill").insertOne({
             name: "积分充值",
             value: tokens,
@@ -1109,7 +1120,8 @@ app.get("/cancleOrder", function (req, res) {
       return WebTool.requestTool.sendData({ code: 1, msg: "订单不存在" }, req, res);
     }
     // 只允许取消自己的订单，防止 CSRF/越权取消他人订单
-    if (owner && order.folderName !== owner) {
+    const orderOwner = String(order.folderName || "");
+    if (orderOwner && (!owner || orderOwner !== owner)) {
       return WebTool.requestTool.sendData({ code: 1, msg: "无权取消该订单" }, req, res);
     }
     return PaymentOrder.markCancelled(tradeNo).then(function () {
@@ -1384,6 +1396,12 @@ app.get("/checkPay", function (req, res) {
     return;
   }
   PaymentOrder.getOrder(out_trade_no).then(function (order) {
+    // 订单有归属时只允许本人查询，避免凭 out_trade_no 读取他人的充值订单
+    const owner = String((req.session && req.session.data && req.session.data.folderName) || "");
+    const orderOwner = String((order && order.folderName) || "");
+    if (orderOwner && (!owner || orderOwner !== owner)) {
+      return WebTool.requestTool.sendData({ tradeState: "PAYERROR", timeout: true, msg: "无权查看该订单" }, req, res);
+    }
     WebTool.requestTool.sendData(order || {}, req, res);
   }).catch(function () {
     WebTool.requestTool.sendData({}, req, res);

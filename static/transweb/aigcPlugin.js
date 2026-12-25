@@ -950,7 +950,10 @@
       );
     },
     updateLoginStatus() {
-      let card = webCpu.cards.loginRegCard;
+      // 登录条实际注册到 webCpu.cards 的 cardName 是 loginRegItem（见 loginRegItem.js）；
+      // loginRegCard 只是 updateLoginBar 的 option.cardName，从未写入 webCpu.cards，
+      // 之前查 loginRegCard 恒为 undefined，充值成功后右上角积分不会刷新。
+      let card = webCpu.cards.loginRegItem || webCpu.cards.loginRegCard;
       if (card && card.task && card.task.vueItem) {
         webCpu.fresh(card);
       }

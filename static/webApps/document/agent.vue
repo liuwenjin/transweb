@@ -364,7 +364,8 @@ export default {
           data: {
             tokenRate: 1,
             serviceName: "TransWeb 智能服务",
-            serviceDesc: "按 AI 算力消耗计费，每 1 token 扣除 1/10 积分。",
+            serviceDesc:
+              "按 AI 算力消耗计费：1 元 = 1000 积分，1 积分 = 1000 token（基准），不同大语言模型按各自倍率计费。",
             // 套餐目录（product_id / price / tokens）由 recharge.vue 从 /wxProducts 拉取，
             // 避免前端写死价目表与后端 PaymentOrder.PRODUCTS 不一致导致下单失败。
           },
@@ -1569,9 +1570,34 @@ export default {
       } else if (localStorage.openid || !isWechat) {
         this._rechargeAccount(localStorage.openid, data, planId);
       } else {
-        const redirectUri = encodeURIComponent(
-          "https://transweb.cn?payEntry=true"
-        );
+        // 授权回调回当前 main.js 页面（agent.html / skill.html）并带 payEntry：
+        // 只有这些页面的 main.js 会按 planId 重新打开充值弹窗；
+        // 首页 `/` 是只加载 index.js 的落地页，没有 payEntry 处理，不能回首页。
+        let selectedPlan = planId;
+        if (selectedPlan === undefined && data && data.selected !== undefined) {
+          selectedPlan = data.selected;
+        }
+        let payEntryUrl;
+        try {
+          const url = new URL(location.href);
+          url.searchParams.delete("code");
+          url.searchParams.delete("state");
+          url.searchParams.set("payEntry", "true");
+          if (selectedPlan !== undefined && selectedPlan !== null) {
+            url.searchParams.set("planId", String(selectedPlan));
+          }
+          url.hash = "";
+          payEntryUrl = url.toString();
+        } catch (e) {
+          payEntryUrl =
+            location.origin +
+            location.pathname +
+            "?payEntry=true" +
+            (selectedPlan !== undefined && selectedPlan !== null
+              ? "&planId=" + encodeURIComponent(selectedPlan)
+              : "");
+        }
+        const redirectUri = encodeURIComponent(payEntryUrl);
         let appId = "wxfd4f37f3f8ca5dca";
         const authUrl = `https://open.weixin.qq.com/connect/oauth2/authorize?appid=${appId}&redirect_uri=${redirectUri}&response_type=code&scope=snsapi_base&state=PAY#wechat_redirect`;
         window.location.href = authUrl;
@@ -3841,6 +3867,13 @@ export default {
       elem = elem || this.$refs.menuAreaItem;
       let app = this.oneKeyApp;
       app.dsl = app.dsl || {};
+
+      // Skill 生成器（skill.html → appName = appGenerator）使用独立的创建组件：
+      // 需求输入 → 生成 → 结果页，复用 input.vue 的 createAigcApp 链路。
+      // Agent 等其它入口仍使用原 input.vue。
+      if (window.appName === "appGenerator") {
+        app.url = "/webApps/document/skillCreator.vue";
+      }
 
       if (status === 2) {
         app.dsl.data = {

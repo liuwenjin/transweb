@@ -53,7 +53,7 @@ Operation 只表示长耗时动作的执行状态，不是用户资产。
 4. **默认运行已发布版本。** `tools.run` 未指定版本时只能使用 `publishedVersionId`。运行开始后，Run 必须固定记录实际使用的 `toolVersionId`；之后发布新版本不得改变历史 Run。
 5. **草稿不对外生效。** AI 创建或修改工具只产生草稿版本，不自动发布，不自动改变线上可运行版本。
 6. **成功运行才产生作品。** 成功的 Run 必须关联一条 `origin:"generated"` 的作品修订；失败的 Run 保留错误和费用记录，但不得留下 Work 或 WorkRevision。
-7. **修改作品只增加修订。** `works.revise`、`works.restore` 都新增 WorkRevision 并把 `currentRevisionId` 指向新修订；旧修订必须保留。恢复不是把当前指针拨回过去，而是基于旧内容创建一条 `origin:"restored"` 的新修订。
+7. **修改或发布（覆盖）作品只增加修订。** `works.revise`、`works.restore`、`works.publishTo` 都新增 WorkRevision 并把 `currentRevisionId` 指向新修订；旧修订必须保留。恢复不是把当前指针拨回过去，而是基于旧内容创建一条 `origin:"restored"` 的新修订。
 8. **修改工具不改变旧作品。** 新 ToolVersion 只影响之后按新版本运行的产物；已有 Work 的当前修订和内容不得因为工具更新而变化。
 9. **发布与可见性是两件事。** `publishedVersionId` 决定默认运行的版本，`visibility` 决定谁能发现和访问。不得把“发布了版本”自动解释为“公开分享”。
 10. **版本号不复用。** 同一工具内的 `versionNumber` 必须唯一且递增；被弃用、被替换的版本仍保留原编号。
@@ -80,8 +80,9 @@ tools.createDraft(需求)
 - 只有通过校验的 ToolVersion 才能被发布。未通过时返回 `VALIDATION_FAILED`。
 - `tools.revise` 必须带 `expectedDraftVersionId`。它不是提示信息，而是乐观并发前置条件：当前草稿指针已变化时返回 `VERSION_CONFLICT`，不得默默覆盖别人的草稿。
 - `tools.publish` / `tools.unpublish` 必须带 `expectedPublishedVersionId`，用于防止两个写者互相覆盖发布指针。
+- `tools.publishTo` 把一个自己拥有的工具版本发布（覆盖）到另一个自己拥有的目标工具：源版本必须已通过校验，目标工具新增一个不可变 ToolVersion，并同时成为目标的当前草稿与已发布版本；目标的展示名称、简介、标签与更新时间同步为源工具当前版本。必须带 `expectedTargetDraftVersionId` / `expectedTargetPublishedVersionId`；冲突时不得覆盖。目标的 `visibility` 保持不变，旧版本仍保留。
 - 草稿可以有多个历史版本，但只有一个当前草稿指针；发布过的版本在被替换后仍可查看，并可被所有者用于复现。
-- 本版不暴露删除或归档动作。`lifecycle` 在对象上保留，首版创建对象时固定为 `active`。
+- 本版支持 `tools.delete` / `works.delete` 软删除：只有所有者可以调用，必须按写动作走 `Idempotency-Key` 与 `CONFIRMATION_REQUIRED` 确认。删除工具不会级联删除已生成的作品；删除作品会同时删除它的全部修订。删除后的对象不再被读取动作返回，页面无法撤销（内部以 `_delete:true` 标记并记录删除时间 / 操作者）。`lifecycle` 字段仍保留用于兼容历史归档数据。
 
 ### 运行与作品
 
@@ -98,10 +99,12 @@ works.fork                  → 新 Work + 初始 forked WorkRevision
 ```
 
 - 非所有者只能运行当前 `publishedVersionId`；所有者可以显式指定自己的某个版本做复现或测试。
-- 当 `tools.run` 成功返回时，作品 `visibility` 默认为 `private`。v1 不提供公开分享作品的动作，分享必须在后续版本显式建模。
+- 当 `tools.run` 成功返回时，作品 `visibility` 默认为 `public`（公开可访问，有链接的人可读）；`works.fork` 新建的作品同样默认 `public`。可用 `works.setVisibility` 改成 `private`（不共享，仅所有者可见），或再改回 `public`。
 - `works.revise` 只能基于当前修订继续修改。`baseRevisionId` 与当前 `currentRevisionId` 不一致时返回 `REVISION_CONFLICT`，不得在旧版本上偷偷继续写。
 - `works.restore` 必须带 `expectedCurrentRevisionId`；新修订的 `parentRevisionId` 指向恢复时的当前修订，`source.restoredFromRevisionId` 指向被恢复的内容来源。
+- `works.publishTo` 把源作品的一个修订发布（覆盖）到另一个自己拥有的目标作品：目标新增一条 `origin:"published"` 的 WorkRevision 并移动 `currentRevisionId`，必须带 `expectedTargetRevisionId`；旧修订保留，源作品不变。新修订的标题、简介、标签取自源当前修订（工作台列表可直接看到覆盖结果），目标的可见性保持不变。`targetWorkId` 可以传 Work ID 或该作品任一修订 ID（例如作品链接的 `dataId`），两者都定位到同一个 Work。
 - `works.fork` 不复制原 Run 的归属关系。分叉出的 Work / 初始修订可以保留原 `toolId`、`toolVersionId` 作为来源，但不得把原 `runId` 继续当作新作品的产出运行。
+- 删除作品只允许所有者调用；`works.delete` 会把同一作品的全部修订一起软删除，之后 `works.get` / `works.listRevisions` / `works.fork` / `works.restore` / `works.revise` 都返回 `NOT_FOUND`。
 
 ## 5. 所有权、可见性和访问
 
@@ -112,7 +115,7 @@ works.fork                  → 新 Work + 初始 forked WorkRevision
 | `public` | 可以 | 可以 | 工具已发布才可 |
 
 - `visibility` 独立于 `publishedVersionId`：`public` 但未发布版本的工具可被查看但不能运行。
-- 新工具和新作品默认 `visibility:"private"`。v1 中工具可见性只通过 `tools.publish` 的 `visibility` 参数修改；作品分享不在 v1 动作内。
+- 新工具默认 `visibility:"private"`，只能通过 `tools.publish` 的 `visibility` 参数修改；**新作品默认 `visibility:"public"`**，可通过 `works.setVisibility` 在 `private` / `public` 间切换（不改内容，也不新增修订）。
 - 被调用工具必须处于 `lifecycle:"active"` 且有 `publishedVersionId`，否则返回 `NOT_PUBLISHED`。
 - 每次动作都按**调用者**执行：运行别人的公开工具，产生的 Work 归调用者；修改工具或发布工具只允许所有者。
 - `tools.search` 的 `scope` 只有 `mine / public / all`。`all` 只合并调用者自己的工具与可访问的公开工具，不得泄露其他人的 `private` 工具。
@@ -157,6 +160,6 @@ ToolVersion 必须包含 `manifest`，而不是让 AI 从名称或整段提示�
 npm run check:app-assistant-contract
 ```
 
-通过条件：领域示例全部通过 JSON Schema；17 个 AI 动作各有合法请求示例且与动作清单一一对应；版本指针、来源链、成功运行产出等跨对象不变量通过；缺少并发前置条件、同时给出两种内容承载方式的错误输入会被拒绝。
+通过条件：领域示例全部通过 JSON Schema；18 个 AI 动作各有合法请求示例且与动作清单一一对应；版本指针、来源链、成功运行产出等跨对象不变量通过；缺少并发前置条件、同时给出两种内容承载方式的错误输入会被拒绝。
 
 校验通过只表示“契约本身自洽”，不表示服务端已经实现。下一步实现应以 `appAssistant/v1` 动作接口为服务端入口，先打通“查工具 → 运行 → 看作品 → 改作品 → 看版本”的纵向闭环。

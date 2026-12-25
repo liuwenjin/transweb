@@ -12,7 +12,9 @@ let data = {
   minCost: 10,
   costRate: 0.1,
   discount: 1,
-  exchangeRate: 1,
+  // 计费基准：1 元 = 1000 积分；1 积分 = 1000 token（即 0.001 积分/token）。
+  // 未命中 tokenRateMap 的模型按该基准价计费，具体模型按各自费率（倍率）计费。
+  exchangeRate: 0.001,
   miningRatio: 1,
   marginRate: 0.1,
   defaultPublishRate: 0.9,
@@ -193,6 +195,9 @@ let data = {
     modelRouter: 0.1,
     "白山云": 0.1
   },
+  // token 计费口径：1 元 = 1000 积分，1 积分 = 1000 token（基准 0.001 积分/token）。
+  // 各模型的 input / output 为「每 1 token 消耗多少积分」，即基准 × 模型倍率；
+  // 不同大语言模型按各自倍率计费，输入 / 输出分开计价。
   tokenRateMap: {
     "claude-haiku-5-5": {
       "input": 0.0007,

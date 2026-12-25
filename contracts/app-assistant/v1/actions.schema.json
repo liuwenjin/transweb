@@ -79,6 +79,16 @@
       "additionalProperties": false,
       "required": ["action", "params"],
       "properties": {
+        "action": { "const": "tools.publishTo" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.publishTo.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
         "action": { "const": "tools.unpublish" },
         "reason": { "type": "string", "maxLength": 2000 },
         "params": { "$ref": "#/definitions/tools.unpublish.params" }
@@ -92,6 +102,16 @@
         "action": { "const": "tools.run" },
         "reason": { "type": "string", "maxLength": 2000 },
         "params": { "$ref": "#/definitions/tools.run.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "tools.delete" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/tools.delete.params" }
       }
     },
     {
@@ -159,6 +179,36 @@
       "additionalProperties": false,
       "required": ["action", "params"],
       "properties": {
+        "action": { "const": "works.publishTo" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.publishTo.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.setVisibility" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.setVisibility.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
+        "action": { "const": "works.delete" },
+        "reason": { "type": "string", "maxLength": 2000 },
+        "params": { "$ref": "#/definitions/works.delete.params" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["action", "params"],
+      "properties": {
         "action": { "const": "runs.get" },
         "reason": { "type": "string", "maxLength": 2000 },
         "params": { "$ref": "#/definitions/runs.get.params" }
@@ -204,6 +254,9 @@
     "visibility": {
       "enum": ["private", "unlisted", "public"]
     },
+    "workVisibility": {
+      "enum": ["private", "public"]
+    },
     "outputKind": {
       "enum": [
         "text",
@@ -242,6 +295,8 @@
         "scope": { "$ref": "#/definitions/scope", "default": "all" },
         "callableOnly": { "type": "boolean", "default": true },
         "includeArchived": { "type": "boolean", "default": false },
+        "agent": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "appName": { "type": "string", "minLength": 1, "maxLength": 128 },
         "cursor": { "$ref": "#/definitions/cursor" },
         "limit": { "$ref": "#/definitions/limit" }
       }
@@ -310,6 +365,24 @@
         "visibility": { "$ref": "#/definitions/visibility" }
       }
     },
+    "tools.publishTo.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "toolId",
+        "versionId",
+        "targetToolId",
+        "expectedTargetDraftVersionId",
+        "expectedTargetPublishedVersionId"
+      ],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" },
+        "versionId": { "$ref": "#/definitions/id" },
+        "targetToolId": { "$ref": "#/definitions/id" },
+        "expectedTargetDraftVersionId": { "$ref": "#/definitions/nullableId" },
+        "expectedTargetPublishedVersionId": { "$ref": "#/definitions/nullableId" }
+      }
+    },
     "tools.unpublish.params": {
       "type": "object",
       "additionalProperties": false,
@@ -327,6 +400,14 @@
         "toolId": { "$ref": "#/definitions/id" },
         "versionId": { "$ref": "#/definitions/id" },
         "input": { "type": "object" }
+      }
+    },
+    "tools.delete.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["toolId"],
+      "properties": {
+        "toolId": { "$ref": "#/definitions/id" }
       }
     },
     "works.list.params": {
@@ -389,6 +470,39 @@
         "workId": { "$ref": "#/definitions/id" },
         "sourceRevisionId": { "$ref": "#/definitions/id" },
         "expectedCurrentRevisionId": { "$ref": "#/definitions/id" }
+      }
+    },
+    "works.publishTo.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workId",
+        "revisionId",
+        "targetWorkId",
+        "expectedTargetRevisionId"
+      ],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" },
+        "revisionId": { "$ref": "#/definitions/id" },
+        "targetWorkId": { "$ref": "#/definitions/id" },
+        "expectedTargetRevisionId": { "$ref": "#/definitions/id" }
+      }
+    },
+    "works.setVisibility.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workId", "visibility"],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" },
+        "visibility": { "$ref": "#/definitions/workVisibility" }
+      }
+    },
+    "works.delete.params": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workId"],
+      "properties": {
+        "workId": { "$ref": "#/definitions/id" }
       }
     },
     "runs.get.params": {

@@ -198,22 +198,22 @@ export default {
       tokenRate: 1,
       serviceName: "TransWeb 智能生成服务",
       serviceDesc:
-        "按 AI 算力消耗计费，每 1 token 扣除 1/10 积分。购买积分即可使用全部服务。",
+        "按 AI 算力消耗计费：1 元 = 1000 积分，1 积分 = 1000 token（基准），不同大语言模型按各自倍率计费。购买积分即可使用全部服务。",
       productList: [
-        { price: 499, tokens: 500000, id: "tokens_500000", tips: "50万积分" },
+        { price: 500, tokens: 5000, id: "tokens_5000", tips: "5,000积分" },
         {
-          price: 2850,
-          tokens: 3000000,
-          id: "tokens_3000000",
-          tips: "300万积分",
+          price: 2900,
+          tokens: 30000,
+          id: "tokens_30000",
+          tips: "3万积分",
         },
         {
-          price: 8100,
-          tokens: 9000000,
-          id: "tokens_9000000",
-          tips: "900万积分",
+          price: 8500,
+          tokens: 90000,
+          id: "tokens_90000",
+          tips: "9万积分",
         },
-        { price: 24000, tokens: 300000000, id: "tokens_99", tips: "3亿积分" },
+        { price: 28000, tokens: 300000, id: "tokens_300000", tips: "30万积分" },
       ],
       interface: {
         createPaypalOrder: {

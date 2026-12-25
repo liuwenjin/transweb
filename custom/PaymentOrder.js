@@ -6,11 +6,13 @@ const ConnectDB = require("./ConnectDB.js");
 
 // 充值套餐价目表（服务端权威；前端只能传 product_id，price/tokens 由这里决定）
 // price 单位为「分」（微信支付 total_fee 约定）
+// 计费基准：1 元 = 1000 积分，套餐按档位略有优惠（5000~300000 积分四档），
+// tokens 字段即到账积分，具体以本表为准。
 const PRODUCTS = {
-  "tokens_500000": { price: 499, tokens: 500000 },
-  "tokens_3000000": { price: 2850, tokens: 3000000 },
-  "tokens_9000000": { price: 8100, tokens: 9000000 },
-  "tokens_99": { price: 24000, tokens: 300000000 },
+  "tokens_5000": { price: 500, tokens: 5000 },      // ¥5
+  "tokens_30000": { price: 2900, tokens: 30000 },   // ¥29
+  "tokens_90000": { price: 8500, tokens: 90000 },   // ¥85
+  "tokens_300000": { price: 28000, tokens: 300000 }, // ¥280
 };
 
 // 套餐目录：供前端下单前拉取，确保前端使用的 product_id 与后端价目表完全一致。

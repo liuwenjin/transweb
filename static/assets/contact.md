@@ -8,7 +8,7 @@
 
 **客服微信**：
 
- <img src="https://transweb-1254183942.cos.ap-beijing.myqcloud.com/images/lightPPT/contact.jpg" width="300px"/>
+ <img src="https://transweb-1254183942.cos.ap-beijing.myqcloud.com/introduce/wx_liuwenjin.png" width="300px" alt="客服微信二维码"/>
 
 
 

@@ -1617,15 +1617,32 @@ export default {
 .aigcvis-fade-leave-to { opacity: 0; }
 
 .aigcvis-stage {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 5;
+  display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+  pointer-events: none;
   gap: 16px;
 }
 
 .aigcvis-svg {
-  width: 88%;
+  width: min(560px, 100%);
   max-width: 560px;
-  max-height: calc(100% - 180px);
+  max-height: 100%;
   height: auto;
+  flex: 0 1 auto;
+  min-height: 0;
   filter: drop-shadow(0 4px 28px rgba(124, 58, 237, 0.12));
 }
 
@@ -2113,8 +2130,9 @@ export default {
 }
 
 .aigcvis-hint {
+  flex: 0 0 auto;
   width: min(560px, calc(100% - 36px));
-  max-width: min(560px, calc(100% - 36px));
+  max-width: 100%;
   display: block;
   padding: 0;
   background: #ffffff;
@@ -2562,6 +2580,45 @@ export default {
     gap: 6px;
     padding: 4px 9px;
     font-size: 0.875rem;
+  }
+}
+
+/* PC 宽屏：提示卡固定高度，内部思考流自己滚动。
+   - 5 秒后出现「给 AI 加油」按钮、模型思考流逐字出现，提示卡会变高；
+     舞台是 flex 居中，高度一变 SVG 与提示卡就一起上下跳；
+   - 固定卡片高度 + 中间区 flex 撑满，head / meta 不再推动布局；
+   - 26vh 随视口高度温和缩放，最低 180px，矮屏把空间让给 SVG。 */
+@media (min-width: 901px) {
+  .aigcvis-hint {
+    display: flex;
+    flex-direction: column;
+    height: clamp(180px, 26vh, 236px);
+    overflow: hidden;
+  }
+
+  .aigcvis-hint-tip {
+    flex: 1 1 auto;
+    min-height: 0;
+    align-items: center;
+    overflow: hidden;
+  }
+
+  .aigcvis-reason {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .aigcvis-reason-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    max-height: none;
+  }
+
+  .aigcvis-hint-meta {
+    flex: 0 0 auto;
+    min-height: 49px;
   }
 }
 

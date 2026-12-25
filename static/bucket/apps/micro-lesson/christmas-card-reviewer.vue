@@ -943,7 +943,7 @@
           subtitlePermission: 'checking',
           subtitleDirty: false,
           subtitleSynced: false,
-          syncLabel: '同步配音&字幕',
+          syncLabel: '同步并保存',
           savingSubtitles: false,
           timelineAudioReady: false,
           timelineAudioResolved: false,
@@ -2546,7 +2546,7 @@
             cue.text = String(message.text == null ? '' : message.text);
             this.dub.subtitleDirty = true;
             this.dub.subtitleSynced = false;
-            this.dub.hint = '字幕已修改：会自动同步到动画；点「同步配音&字幕」保存到作品记录。改动较大时请重新生成该句配音。';
+            this.dub.hint = '字幕已修改：会自动同步到动画；点「同步并保存」保存到服务端。改动较大时请重新生成该句配音。';
             this.scheduleDubPanelState();
             this.scheduleSubtitlePreviewSync();
             break;
@@ -2627,7 +2627,7 @@
             this.dub.status = Object.assign({}, this.dub.status, { [cueId]: 'done' });
             this.dub.pendingCueId = '';
             this.scheduleNarrationLevelRefresh();
-            this.dub.hint = '已选择本地录音《' + fileName + '》；已同步到动画，点「同步配音&字幕」保存到作品记录。';
+            this.dub.hint = '已选择本地录音《' + fileName + '》；已同步到动画，点「同步并保存」保存到服务端。';
             this.queueNarration();
             this.scheduleDubPanelState();
           });
@@ -3713,7 +3713,7 @@
               voice: this.dub.voice
             });
           }
-          /* 单句「生成 / 重生成」不再需要手动点「同步配音&字幕」：
+          /* 单句「生成 / 重生成」不再需要手动点「同步并保存」：
              批量配音在 startDubbing 结束时统一投递，这里只处理单句。 */
           if (!runHash) {
             this.queueNarration();
@@ -3784,7 +3784,7 @@
         }
         this._autoSavePanelTries = 0;
         this._autoSaveInFlight = true;
-        /* 先置灰「同步配音&字幕」再让浮窗打包：整个自动保存期间按钮保持禁用 */
+        /* 先置灰「同步并保存」再让浮窗打包：整个自动保存期间按钮保持禁用 */
         this.dub.savingSubtitles = true;
         if (this._autoSaveWatchdogTimer) clearTimeout(this._autoSaveWatchdogTimer);
         this._autoSaveWatchdogTimer = setTimeout(() => {
@@ -3792,7 +3792,7 @@
           if (!this._autoSaveInFlight) return;
           if (!this._autoSaveErrorNotified) {
             this._autoSaveErrorNotified = true;
-            this.setDubHint('自动保存超时；配音仍保留在当前页面，可稍后点「同步配音&字幕」。');
+            this.setDubHint('自动保存超时；配音仍保留在当前页面，可稍后点「同步并保存」。');
           }
           this.finishNarrationAutoSave();
         }, 120000);
@@ -3847,7 +3847,7 @@
           this._autoSaveErrorNotified = true;
           this.setDubHint(
             '自动保存失败：' + (message || '请稍后重试') +
-            '；配音仍保留在当前页面，可稍后点「同步配音&字幕」。'
+            '；配音仍保留在当前页面，可稍后点「同步并保存」。'
           );
         }
         this.finishNarrationAutoSave();
@@ -5818,7 +5818,7 @@
             this.setDubHint(
               "自动保存失败：" +
                 ((error && error.message) || "请稍后重试") +
-                "；配音仍保留在当前页面，可稍后点「同步配音&字幕」。"
+                "；配音仍保留在当前页面，可稍后点「同步并保存」。"
             );
           }
           this.finishNarrationAutoSave();
@@ -6432,7 +6432,7 @@
 
     /**
      * 字幕输入时防抖自动同步：改完 420ms 没有继续输入就送进 iframe，
-     * 不必再等用户点按钮；持久化仍由「同步配音&字幕」保存到作品记录。
+     * 不必再等用户点按钮；持久化仍由「同步并保存」保存到服务端。
      */
     scheduleSubtitlePreviewSync() {
       if (this._subtitlePreviewTimer) {
@@ -6469,7 +6469,7 @@
         this.queueNarration();
       }
       this.dub.subtitleSynced = true;
-      this.dub.hint = '最新字幕已自动同步到动画；点「同步配音&字幕」保存到作品记录。';
+      this.dub.hint = '最新字幕已自动同步到动画；点「同步并保存」保存到服务端。';
       this.scheduleDubPanelState();
       return true;
     },

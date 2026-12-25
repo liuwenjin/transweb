@@ -103,7 +103,9 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
 | `tools.createDraft` | 写 | `tools:write` | 创建新 Tool 及第一个草稿版本，返回 `{tool, draftVersion}`；不发布 |
 | `tools.revise` | 写 | `tools:write` | 基于已有版本创建新草稿版本，返回 `{tool, draftVersion}`；不改变已发布版本 |
 | `tools.publish` | 写 | `tools:write` | 切换默认已发布版本，返回更新后的 Tool |
+| `tools.publishTo` | 写 | `tools:write` | 将指定工具版本发布（覆盖）到目标工具，为目标新增版本并设置草稿 / 已发布指针，返回更新后的目标 Tool |
 | `tools.unpublish` | 写 | `tools:write` | 取消默认已发布版本，返回更新后的 Tool；不删除版本或作品 |
+| `tools.delete` | 写 | `tools:write` | 删除工具及其全部版本，返回 `{id, deleted:true}`；不删除已生成的作品 |
 | `tools.run` | 写 | `tools:run` | 运行已发布版本，返回 Run；成功后产生 Work 与一条 generated WorkRevision |
 | `works.list` | 读 | `works:read` | 列出作品，返回 `{items, nextCursor}` |
 | `works.get` | 读 | `works:read` | 读取作品与指定 / 当前修订，返回 `{work, revision}` |
@@ -111,6 +113,9 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
 | `works.revise` | 写 | `works:write` | 基于当前修订生成新修订，返回 `{work, revision}`；不改工具 |
 | `works.fork` | 写 | `works:read` + `works:write` | 基于作品的一个修订创建新作品，返回 `{work, revision}`；原作品不变 |
 | `works.restore` | 写 | `works:write` | 用旧修订内容创建一条 restored 新修订，返回 `{work, revision}`；不删除任何修订 |
+| `works.publishTo` | 写 | `works:write` | 将源作品的指定修订发布（覆盖）到目标作品，新增一条 published 当前修订，返回 `{work, revision}`；旧修订仍保留 |
+| `works.setVisibility` | 写 | `works:write` | 设置作品是否公开可访问（`private` / `public`），返回更新后的 `{work}`；不新增修订，不改内容 |
+| `works.delete` | 写 | `works:write` | 删除作品及其全部修订，返回 `{id, deleted:true, revisionCount}` |
 | `runs.get` | 读 | `tools:read` | 读取 Run 状态、实际使用的工具版本与产出 |
 | `operations.get` | 读 | 原动作所需 scope | 读取长耗时动作状态；成功后 `result` 与原动作的 `data` 同形 |
 
@@ -120,8 +125,9 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
 
 ### 工具
 
-- `tools.search` 默认 `scope:"all"`、`callableOnly:true`、`includeArchived:false`、`limit:20`。`all` 只能包含调用者自己的工具与可访问的公开工具。
-- 搜索结果的每一项至少提供：`id / name / summary / tags / ownership("mine"|"public") / callable / publishedVersionId / whenToUse / outputKind / updatedAt`。`whenToUse` 来自当前已发布版本的 manifest；没有可发布版本时可以省略。
+- `tools.search` 默认 `scope:"all"`、`callableOnly:true`、`includeArchived:false`、`limit:20`。`all` 只能包含调用者自己的工具与可访问的公开工具。可选 `agent`（≤128 字）按工具的 `appAgent` 字段精确过滤，用于只看某个 agent 名下的工具；可选 `appName`（≤128 字）按 `appName` 字段精确过滤（如 `appGenerator`）。两者可同时使用。
+- 搜索结果的每一项至少提供：`id / name / summary / tags / ownership("mine"|"public") / visibility("private"|"unlisted"|"public") / callable / publishedVersionId / whenToUse / outputKind / updatedAt`。`visibility` 是工具的公开状态，不能把已发布且私有 / 未列出的工具误判为已公开。`whenToUse` 来自当前已发布版本的 manifest；没有可发布版本时可以省略。所有者自己看到的条目还带 `draftVersionId`（用于快捷发布），非所有者该字段为 `null`。
+- `callable` 表示当前调用者是否能运行这个工具：**草稿版本也可以运行**，所有者只要 `draftVersionId` 或 `publishedVersionId` 任一存在，`callable` 就是 `true`；非所有者只有已发布且可访问的版本才算可运行。`callableOnly` 过滤按这个 `callable` 值执行。
 - 游标是服务端生成的不透明字符串；客户端不得从 ID 或页码制造游标。`nextCursor:null` 表示结束。
 - 没有 `query` 时按 `updatedAt` 倒序；有 `query` 时按相关度排序，再以 `updatedAt` 倒序和 ID 作稳定次序。
 - `tools.get` 返回当前 `Tool` 和两个当前指针所指版本的摘要；版本摘要不包含实现代码。需要代码时调用 `tools.getVersion` 并显式传 `includeImplementation:true`。
@@ -129,7 +135,8 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
 
 ### 作品
 
-- `works.list` 默认 `scope:"mine"`、`includeArchived:false`、`limit:20`。列表项至少包含 `id / title / outputKind / mediaType / ownerId / source.toolId / currentRevisionId / revisionCount / visibility / updatedAt`。
+- `works.list` 默认 `scope:"mine"`、`includeArchived:false`、`limit:20`。列表项至少包含 `id / title / description / outputKind / mediaType / ownerId / source.toolId / currentRevisionId / revisionCount / visibility / updatedAt`。`description` 是作品介绍（≤600 字，可为空字符串）：优先读取记录的 `description` / `introduce` 字段，否则从 JSON 结果的 `description` / `introduce` / `summary` 中提取。`source.toolName` 是可选展示名（≤120 字，服务端按当前账号可访问的工具补充），不参与权限判断，也不作为分组依据；缺失时调用方回退工具 ID。
+- `works.list` 不返回由 `appConfig.aigcAppFlow` / `webCpu.appConfig.aigcWorkflow` 中间工具以及 `appConfig.vueCodeEditor` / `appConfig.promptEditor` 工具（`documentId` 命中这些 ID）生成的过程作品；过滤在数据接口层完成，调用方无需再按工具 ID 二次筛选。
 - `works.get` 不传 `revisionId` 时返回 `currentRevisionId` 指向的修订；传 `revisionId` 时返回指定修订，供查看历史与准备恢复。作品与修订必须属于同一 Work。
 - `works.listRevisions` 只返回修订摘要（ID、修订号、父修订、origin、创建时间、创建者、changeSummary、contentHash），不内联大段内容。
 - 读取单份作品内容必须走 `works.get`，不要从列表响应里猜测或拼装内容。
@@ -145,6 +152,7 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
   - `Tool.draftVersionId` 指向新版本；
   - `publishedVersionId` 不变，线上调用不受影响。
 - `tools.publish` 只能指向同一 Tool 且 `validation.status === "passed"` 的版本。`expectedPublishedVersionId` 必须等于调用时的当前指针（可为 `null`）。`visibility` 省略时保持当前值。成功只改变发布指针和可见性，不改变历史 Run、Work 或 WorkRevision。
+- `tools.publishTo` 只能由源工具与目标工具的所有者调用。`versionId` 必须是源工具已有且 `validation.status === "passed"` 的版本；`targetToolId` 必须不等于源工具。`expectedTargetDraftVersionId` / `expectedTargetPublishedVersionId` 必须等于调用时目标工具的当前指针（可为 `null`），不一致返回 `VERSION_CONFLICT`。成功时在目标工具下新增一个不可变 ToolVersion（内容与校验结果取自源版本），同时把目标的 `draftVersionId` 与 `publishedVersionId` 指向它，并把目标工具的 `name` / `summary` / `tags` / 展示更新时间同步为源工具当前版本（只覆盖这些展示元数据）；不修改源工具，不修改目标可见性，旧版本仍保留。返回更新后的目标 Tool。
 - `tools.unpublish` 的 `expectedPublishedVersionId` 可以是 `null`；若当前已为 `null`，按幂等成功返回当前 Tool。取消发布不影响已生成的作品。
 - 发布、取消发布和修改草稿指针必须是原子操作；不能出现指针指向不存在版本的中间状态。
 
@@ -153,6 +161,8 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
 - `tools.run` 默认使用 `Tool.publishedVersionId`。非所有者不得显式传 `versionId`；所有者可以为复现 / 测试指定自己的任意版本。Run 必须记录实际固定的 `toolVersionId`。
 - 成功返回的 Run 可能仍为 `queued` / `running`；调用方应使用 `runs.get` 或原动作返回的 `operationId` 查询，直到达到终态。不要把 `queued` 当作已经生成作品。
 - 只有 `status:"succeeded"` 的 Run 才能有 `workId` 和 `workRevisionId`；失败或取消时二者必须为 `null`，错误保留在 Run.error 中。
+- 调试运行时 Run 可选带 `prompt` / `reasoning` / `result`：`prompt` 是实际发送给模型的完整提示文本（含绑定后的输入），`reasoning` 是模型返回的推理过程文本（模型不支持时为空串），`result` 是模型输出原文。三者只用于调试展示，不作为作品内容或输入的唯一来源；作品内容仍以 `works.get` 的修订 `content` 为准。
+- `tools.run` 调试请求可带请求头 `X-AppAssistant-Stream: 1`：确认、鉴权等前置错误仍按普通 JSON 返回；通过确认并开始执行后响应 `text/event-stream`，逐条发送 `data:` JSON 事件 `{type:"prompt",text}`、若干 `{type:"reasoning",text,delta}`（`text` 为累积全文）、若干 `{type:"content",text,delta}`（执行结果原文的累积增量，`text` 为累积全文），以及最终的 `{type:"result",ok:true,data:<Run>,meta}`（或 `{type:"error",error,meta}`）。不带该请求头时响应格式与之前完全一致。SSE 只用于调试过程展示，最终作品仍以 Run 与 `works.get` 为准。
 - 重试同一个运行意图必须复用同一个 `Idempotency-Key`。新的输入或新的运行意图必须换新 key。
 
 ### 作品迭代、分叉与恢复
@@ -164,8 +174,23 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
   - `parentRevisionId` 指向恢复时的当前修订；
   - `source.restoredFromRevisionId` 指向被恢复的来源修订；
   - 仍保留原来的 Work ID，并增加 revisionNumber。
+- `works.publishTo` 只能由源作品与目标作品的所有者调用，且源 / 目标不能是同一个作品。`revisionId` 必须是源作品已有的修订；`targetWorkId` 可以是目标 Work ID，也可以是其任一修订 ID（如作品链接里的 `dataId`），两种情况都按该修订所属 Work 定位目标。`expectedTargetRevisionId` 必须等于目标作品当前 `currentRevisionId`，否则返回 `REVISION_CONFLICT`。成功时在目标作品下新增 `origin:"published"` 的 WorkRevision，`parentRevisionId` 指向目标原当前修订，并把 `currentRevisionId` 指向新修订；源作品不变，新修订的标题、简介、标签取自源当前修订（这样工作台列表可直接看到覆盖结果），目标可见性保持不变，旧修订仍保留。返回 `{work, revision}`（目标作品与新修订）。
 - `works.fork` 创建新 Work ID 与第 1 条修订。新修订 `origin:"forked"`、`parentRevisionId:null`。可以保留来源 `toolVersionId`，但不得复制原 `runId`，因为原 Run 产出的是原作品，不是新作品。原作品和原工具都不变。
 - `works.fork` 只产生作品，不产生“另存为工具”。把作品升级为可复用工具不属于 v1 动作。
+
+### 作品可见性
+
+- 新作品（`tools.run` 成功产出、`works.fork`）默认 `visibility:"public"`，即有链接的人可以打开作品；`works.revise`、`works.restore` 继承当前作品的可见性。需要仅自己可见时调用 `works.setVisibility`，传 `visibility:"private"`。
+- `works.setVisibility` 只改访问权限：不新增 WorkRevision，不改 `currentRevisionId`，也不改任何修订的内容。它会把同一作品各修订的 `isShare` 统一设为对应的 `"true"` / `"false"`（兼容旧数据存储）。
+- 只有作品所有者可以调用 `works.setVisibility`；非所有者返回 `FORBIDDEN`。
+- 作品列表里的「不共享」开关就是 `works.setVisibility({workId, visibility:"private"})`；再打开时传 `public`。
+
+### 删除
+
+- `tools.delete` 只有工具所有者可以调用；删除后 `tools.search`、`tools.get`、`tools.listVersions`、`tools.getVersion` 等读取动作都不再返回该工具或其版本，接口返回 `NOT_FOUND`。已生成的作品仍然保留（`works.list` 可见），但 `works.revise` 会因为源工具不存在而返回 `NOT_EDITABLE`。
+- `works.delete` 只有作品所有者可以调用；它会用同一次操作删除该作品的全部修订。删除后 `works.list` 不再包含该作品，`works.get`、`works.listRevisions`、`works.revise`、`works.fork`、`works.restore`、`works.setVisibility` 都返回 `NOT_FOUND`。
+- 删除采用软删除（内部写 `_delete:true` 并记录删除时间与操作者），页面无法撤销；不要把它描述成“可在产品内恢复”。删除工具不得级联删除作品，删除作品也不得修改它的源工具。
+- 删除是不可逆的终态写入，必须按写动作的幂等规则携带 `Idempotency-Key`，并以 `CONFIRMATION_REQUIRED` 的确认摘要向用户明确说明影响范围后再执行。
 
 ## 6. 并发、幂等与确认
 
@@ -177,8 +202,10 @@ Confirmation-Token: <用户确认后取得的短期 token>  # 仅确认重试时
 | --- | --- | --- |
 | `tools.revise` | `Tool.draftVersionId` | `VERSION_CONFLICT` |
 | `tools.publish` / `tools.unpublish` | `Tool.publishedVersionId` | `VERSION_CONFLICT` |
+| `tools.publishTo` | 目标 `Tool.draftVersionId` + `Tool.publishedVersionId` | `VERSION_CONFLICT` |
 | `works.revise` | `Work.currentRevisionId` | `REVISION_CONFLICT` |
 | `works.restore` | `Work.currentRevisionId` | `REVISION_CONFLICT` |
+| `works.publishTo` | 目标 `Work.currentRevisionId` | `REVISION_CONFLICT` |
 
 发生冲突时，调用方必须重新读取目标并把新的差异展示给用户；**不得自动替换前置条件、重试覆盖**。
 

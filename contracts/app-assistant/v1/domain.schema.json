@@ -469,6 +469,10 @@
           "minLength": 1,
           "maxLength": 200
         },
+        "description": {
+          "type": "string",
+          "maxLength": 600
+        },
         "outputKind": {
           "$ref": "#/definitions/outputKind"
         },
@@ -483,6 +487,11 @@
           "properties": {
             "toolId": {
               "$ref": "#/definitions/id"
+            },
+            "toolName": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
             },
             "toolVersionId": {
               "$ref": "#/definitions/id"
@@ -558,7 +567,8 @@
             "edited",
             "restored",
             "imported",
-            "forked"
+            "forked",
+            "published"
           ]
         },
         "content": {
@@ -742,6 +752,18 @@
               "type": "null"
             }
           ]
+        },
+        "prompt": {
+          "type": "string",
+          "description": "本次运行实际发送给模型的完整提示文本（调试展示可选返回）。"
+        },
+        "reasoning": {
+          "type": "string",
+          "description": "模型返回的推理过程文本（调试展示可选返回，可能为空）。"
+        },
+        "result": {
+          "type": "string",
+          "description": "模型输出的执行结果原文（调试展示可选返回）。"
         }
       }
     },

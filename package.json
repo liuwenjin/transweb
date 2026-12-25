@@ -11,10 +11,12 @@
         "growth:serve": "node growth/server.mjs",
         "mail-check": "node scripts/mailCheck.js",
         "update-google-jwks": "node scripts/updateGoogleJwks.js",
-        "check:app-assistant-contract": "node scripts/appAssistantContractCheck.js",
-        "check:app-assistant-actions": "node scripts/appAssistantActionCheck.js",
-        "check:workspace-ui": "node scripts/workspaceUiCheck.js",
-        "check:app-assistant": "npm run check:app-assistant-contract && npm run check:app-assistant-actions && npm run check:workspace-ui"
+    "check:app-assistant-contract": "node scripts/appAssistantContractCheck.js",
+    "check:app-assistant-actions": "node scripts/appAssistantActionCheck.js",
+    "check:home-catalog": "node scripts/homeCatalogCheck.js",
+    "check:workspace-ui": "node scripts/workspaceUiCheck.js",
+        "check:app-assistant": "npm run check:app-assistant-contract && npm run check:app-assistant-actions && npm run check:workspace-ui",
+        "sync:service": "bash scripts/syncServiceSource.sh"
     },
     "author": "liuwenjin",
     "license": "ISC",

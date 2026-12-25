@@ -24,6 +24,7 @@ const { MongoClient, ObjectId } = require("mongodb");
 const AppAssistant = require("../custom/AppAssistantTool.js");
 const Model = require("../custom/AppAssistantModel.js");
 const ApiKeyTool = require("../custom/ApiKeyTool.js");
+const appConfig = require("../interface/config/appConfig.js");
 const appAssistantRoutes = require("../interface/appAssistant.js");
 
 const SCHEMA_PATH = path.resolve(
@@ -181,6 +182,20 @@ function makeResponse() {
   };
 }
 
+function makeStreamResponse() {
+  const res = makeResponse();
+  res.chunks = [];
+  res.write = function (chunk) {
+    this.chunks.push(String(chunk));
+    return true;
+  };
+  res.end = function () {
+    this.writableEnded = true;
+    return this;
+  };
+  return res;
+}
+
 function apiKey(folderName, scopes, id) {
   return {
     keyId: id || "key_" + folderName,
@@ -206,6 +221,21 @@ async function main() {
   ]) {
     assert(ApiKeyTool.SCOPES.includes(scope), `API Key 白名单缺少 ${scope}`);
   }
+  assert.deepStrictEqual(
+    Model.normalizeTags("[]"),
+    [],
+    "空 JSON 数组字符串不应被拆成一个名为 [] 的标签"
+  );
+  assert.deepStrictEqual(Model.normalizeTags(" [ ] "), []);
+  assert.deepStrictEqual(
+    Model.normalizeTags(["[]", "有效标签", ""]),
+    ["有效标签"],
+    "标签数组里的 [] 占位也应忽略"
+  );
+  assert.deepStrictEqual(Model.normalizeTags("[\"标签A\",\"标签B\"]"), [
+    "标签A",
+    "标签B",
+  ]);
   const suppliedUrl = process.env.APP_ASSISTANT_TEST_MONGO_URL;
   let mongo;
   let client;
@@ -230,7 +260,7 @@ async function main() {
   const toolC = "c".repeat(32);
   const now = Date.now();
   const gatewayOutputs = [
-    JSON.stringify({ title: "新汇报", slides: [{ title: "第一页" }] }),
+    JSON.stringify({ title: "新汇报", description: "新汇报作品介绍", slides: [{ title: "第一页" }] }),
     JSON.stringify({ title: "新汇报（精简）", slides: [{ title: "精简页" }] }),
     JSON.stringify({ title: "旧作品修订", paragraphs: ["新内容"] }),
   ];
@@ -244,6 +274,8 @@ async function main() {
         recordId: new ObjectId().toHexString(),
         text,
         pointsCost: 11,
+        prompt: "测试完整过程提示：" + String(input.context || ""),
+        reasoning: "测试推理过程",
       };
     },
   };
@@ -386,6 +418,21 @@ async function main() {
 
     const legacyWorkA = new ObjectId();
     const legacyWorkB = new ObjectId();
+    const workflowToolId = String(
+      Object.values(appConfig.aigcAppFlow || {})[0] || ""
+    );
+    assert(workflowToolId, "测试配置应包含 aigcAppFlow 工具 ID");
+    const vueCodeEditorToolId = String(appConfig.vueCodeEditor || "");
+    const promptEditorToolId = String(appConfig.promptEditor || "");
+    assert(
+      vueCodeEditorToolId && promptEditorToolId,
+      "测试配置应包含 vueCodeEditor / promptEditor 工具 ID"
+    );
+    const hiddenWorkToolIds = [
+      workflowToolId,
+      vueCodeEditorToolId,
+      promptEditorToolId,
+    ];
     await database.collection("questionData").insertMany([
       {
         _id: legacyWorkA,
@@ -393,6 +440,7 @@ async function main() {
         account: ownerA,
         documentId: toolA,
         result: JSON.stringify({ title: "已有季度作品", paragraphs: ["旧内容"] }),
+        description: "旧作品介绍",
         _time: now + 10,
         isShare: "false",
       },
@@ -402,6 +450,7 @@ async function main() {
         account: ownerB,
         documentId: toolB,
         result: "<main>公共作品</main>",
+        introduce: "公共作品介绍",
         _time: now + 20,
         isShare: "true",
       },
@@ -413,6 +462,33 @@ async function main() {
         result: "this must not be listed as a work",
         _time: now + 30,
         recordType: "toolCall",
+      },
+      {
+        _id: new ObjectId(),
+        folderName: ownerA,
+        account: ownerA,
+        documentId: workflowToolId,
+        result: "<main>工作流中间作品</main>",
+        _time: now + 25,
+        isShare: "true",
+      },
+      {
+        _id: new ObjectId(),
+        folderName: ownerA,
+        account: ownerA,
+        documentId: vueCodeEditorToolId,
+        result: "<main>Vue 代码编辑器中间作品</main>",
+        _time: now + 26,
+        isShare: "true",
+      },
+      {
+        _id: new ObjectId(),
+        folderName: ownerA,
+        account: ownerA,
+        documentId: promptEditorToolId,
+        result: "<main>提示词编辑器中间作品</main>",
+        _time: now + 27,
+        isShare: "true",
       },
     ]);
 
@@ -446,6 +522,33 @@ async function main() {
     data = ok(res, "tools.search own drafts");
     assert.strictEqual(data.items.length, 2);
     assert(data.items.some((item) => item.id === toolC), "所有者应能看到私有草稿");
+    assert.strictEqual(
+      data.items.find((item) => item.id === toolC).callable,
+      true,
+      "所有者的草稿版本也应视为可运行"
+    );
+
+    res = await call("tools.search", { scope: "mine", callableOnly: true });
+    data = ok(res, "tools.search own drafts callableOnly");
+    assert(
+      data.items.some((item) => item.id === toolC),
+      "callableOnly 不应过滤掉所有者可运行的草稿"
+    );
+
+    res = await call("tools.search", { scope: "public", callableOnly: true });
+    data = ok(res, "tools.search community public");
+    assert(
+      data.items.some((item) => item.id === toolA),
+      "社区公开应包含当前账号自己的公开工具"
+    );
+    assert(
+      data.items.some((item) => item.id === toolB),
+      "社区公开应包含其他作者公开的工具"
+    );
+    assert(
+      !data.items.some((item) => item.id === toolC),
+      "社区公开不应包含未公开的私有工具"
+    );
 
     res = await call("tools.get", { toolId: toolA });
     data = ok(res, "tools.get");
@@ -496,7 +599,20 @@ async function main() {
     res = await call("works.list", { scope: "mine" });
     data = ok(res, "works.list mine");
     assert.strictEqual(data.items.length, 1);
+    assert(
+      !data.items.some(
+        (item) =>
+          item.source && hiddenWorkToolIds.includes(item.source.toolId)
+      ),
+      "works.list 应过滤 aigcAppFlow / 编辑器工具生成的过程作品"
+    );
     assert.strictEqual(data.items[0].id, String(legacyWorkA));
+    assert.strictEqual(
+      data.items[0].source.toolName,
+      "季度汇报生成器",
+      "works.list 应带上当前账号可访问的来源工具名称"
+    );
+    assert.strictEqual(data.items[0].description, "旧作品介绍");
     expectValid(validators, "Work", data.items[0], "works.list mine item");
 
     res = await call(
@@ -505,10 +621,24 @@ async function main() {
       { apiKey: ownerBKey }
     );
     data = ok(res, "works.list public");
-    assert(data.items.some((item) => item.id === String(legacyWorkB)));
+    assert(
+      !data.items.some(
+        (item) =>
+          item.source && hiddenWorkToolIds.includes(item.source.toolId)
+      ),
+      "works.list 的公开范围也应过滤 aigcAppFlow / 编辑器过程作品"
+    );
+    const publicWork = data.items.find(
+      (item) => item.id === String(legacyWorkB)
+    );
+    assert(publicWork);
+    assert.strictEqual(publicWork.source.toolName, "公共图表工具");
+    assert.strictEqual(publicWork.description, "公共作品介绍");
 
     res = await call("works.get", { workId: String(legacyWorkA) });
     data = ok(res, "works.get legacy");
+    assert.strictEqual(data.work.source.toolName, "季度汇报生成器");
+    assert.strictEqual(data.work.description, "旧作品介绍");
     expectValid(validators, "Work", data.work, "works.get legacy work");
     expectValid(
       validators,
@@ -554,6 +684,16 @@ async function main() {
     assert.strictEqual(run.workId, run.workRevisionId);
     assert.strictEqual(gatewayCalls.length, 1);
     assert.strictEqual(gatewayCalls[0].context, "生成一份 2026 Q4 汇报");
+    assert.strictEqual(
+      run.prompt,
+      "测试完整过程提示：生成一份 2026 Q4 汇报",
+      "tools.run 应回传实际过程提示"
+    );
+    assert.strictEqual(run.reasoning, "测试推理过程", "tools.run 应回传推理过程文本");
+    assert(
+      run.result.includes("新汇报"),
+      "tools.run 应回传模型执行结果原文"
+    );
 
     res = await call(
       "tools.run",
@@ -572,11 +712,42 @@ async function main() {
     expectValid(validators, "Work", data.work, "new work");
     expectValid(validators, "WorkRevision", data.revision, "new revision");
     assert.strictEqual(data.work.revisionCount, 1);
-    assert.strictEqual(data.work.visibility, "private");
+    assert.strictEqual(data.work.visibility, "public");
     assert.strictEqual(data.work.outputKind, "slides");
     assert.strictEqual(data.work.source.runId, run.id);
+    assert.strictEqual(data.work.description, "新汇报作品介绍");
     assert.strictEqual(data.revision.origin, "generated");
     assert.strictEqual(data.revision.input.context, "生成一份 2026 Q4 汇报");
+
+    // ── works.setVisibility: 公开 → 不共享 → 公开，不新增修订 ──
+    res = await call(
+      "works.setVisibility",
+      { workId: run.workId, visibility: "private" },
+      { idempotencyKey: "check-work-visibility-1" }
+    );
+    data = ok(res, "works.setVisibility private");
+    expectValid(validators, "Work", data.work, "work after setVisibility private");
+    assert.strictEqual(data.work.visibility, "private");
+    assert.strictEqual(data.work.currentRevisionId, run.workRevisionId);
+    assert.strictEqual(data.work.revisionCount, 1);
+    res = await call("works.setVisibility", { workId: run.workId, visibility: "private" });
+    fails(res, "INVALID_REQUEST", 400, "缺少 Idempotency-Key");
+    res = await call(
+      "works.setVisibility",
+      { workId: run.workId, visibility: "private" },
+      { idempotencyKey: "check-work-visibility-1" }
+    );
+    data = ok(res, "works.setVisibility replay");
+    assert.strictEqual(res.body.meta.replayed, true);
+    assert.strictEqual(data.work.visibility, "private");
+    res = await call(
+      "works.setVisibility",
+      { workId: run.workId, visibility: "public" },
+      { idempotencyKey: "check-work-visibility-2" }
+    );
+    data = ok(res, "works.setVisibility public");
+    assert.strictEqual(data.work.visibility, "public");
+    assert.strictEqual(data.work.revisionCount, 1);
 
     res = await call("runs.get", { runId: run.id });
     data = ok(res, "runs.get");
@@ -1108,7 +1279,7 @@ async function main() {
     assert.strictEqual(forked.work.ownerId, ownerA);
     assert.strictEqual(forked.work.revisionCount, 1);
     assert.strictEqual(forked.work.title, "Q4 汇报副本");
-    assert.strictEqual(forked.work.visibility, "private");
+    assert.strictEqual(forked.work.visibility, "public");
     assert.strictEqual(forked.revision.origin, "forked");
     assert.strictEqual(forked.revision.parentRevisionId, null);
     assert.strictEqual(forked.revision.source.runId, undefined);
@@ -1164,8 +1335,621 @@ async function main() {
     assert.strictEqual(data.items.length, 3);
     assert.strictEqual(data.items[0].id, restored.revision.id);
 
+    // ── delete: works.delete removes every revision; tools.delete keeps works ──
+    const deleteWorkKey = "check-work-delete-1";
+    res = await call(
+      "works.delete",
+      { workId: String(legacyWorkA) },
+      { idempotencyKey: deleteWorkKey, autoConfirm: false }
+    );
+    fails(res, "CONFIRMATION_REQUIRED", 428, "works.delete 需要确认");
+    const deleteWorkConfirmation = res.body.error.details.confirmation;
+    assert(deleteWorkConfirmation.summary.includes("删除作品"));
+    res = await call(
+      "works.delete",
+      { workId: String(legacyWorkA) },
+      {
+        idempotencyKey: deleteWorkKey,
+        confirmationToken: deleteWorkConfirmation.token,
+        autoConfirm: false,
+      }
+    );
+    data = ok(res, "works.delete");
+    assert.strictEqual(data.id, String(legacyWorkA));
+    assert.strictEqual(data.deleted, true);
+    assert.strictEqual(data.revisionCount, 2);
+    const deletedWorkDocs = await database
+      .collection("questionData")
+      .find({
+        _id: { $in: [legacyWorkA, new ObjectId(legacyNewRevisionId)] },
+      })
+      .toArray();
+    assert.strictEqual(deletedWorkDocs.length, 2);
+    assert(
+      deletedWorkDocs.every(
+        (doc) => doc._delete === true && typeof doc.appAssistantDeletedAt === "string"
+      ),
+      "删除作品应把同一作品的全部修订标记为 _delete:true"
+    );
+    res = await call("works.get", { workId: String(legacyWorkA) });
+    fails(res, "NOT_FOUND", 404, "删除后 works.get");
+    res = await call("works.listRevisions", { workId: String(legacyWorkA) });
+    fails(res, "NOT_FOUND", 404, "删除后 works.listRevisions");
+    res = await call(
+      "works.fork",
+      { workId: String(legacyWorkA) },
+      { idempotencyKey: "check-deleted-work-fork-1" }
+    );
+    fails(res, "NOT_FOUND", 404, "删除后 works.fork");
+    res = await call(
+      "works.restore",
+      {
+        workId: String(legacyWorkA),
+        sourceRevisionId: legacyNewRevisionId,
+        expectedCurrentRevisionId: legacyNewRevisionId,
+      },
+      { idempotencyKey: "check-deleted-work-restore-1" }
+    );
+    fails(res, "NOT_FOUND", 404, "删除后 works.restore");
+    res = await call(
+      "works.setVisibility",
+      { workId: String(legacyWorkA), visibility: "public" },
+      { idempotencyKey: "check-deleted-work-visibility-1" }
+    );
+    fails(res, "NOT_FOUND", 404, "删除后 works.setVisibility");
+    res = await call("works.list", { scope: "mine", toolId: toolA });
+    data = ok(res, "works.list after delete");
+    assert(
+      !data.items.some((item) => item.id === String(legacyWorkA)),
+      "删除后的作品不应再出现在 works.list"
+    );
+    res = await call(
+      "works.delete",
+      { workId: String(legacyWorkA) },
+      { idempotencyKey: deleteWorkKey }
+    );
+    data = ok(res, "works.delete replay");
+    assert.strictEqual(res.body.meta.replayed, true);
+    assert.strictEqual(data.id, String(legacyWorkA));
+    assert.strictEqual(data.deleted, true);
+    res = await call(
+      "works.delete",
+      { workId: forked.work.id },
+      {
+        idempotencyKey: "check-work-delete-forbidden",
+        apiKey: apiKey(ownerB, defaultScopes),
+      }
+    );
+    fails(res, "FORBIDDEN", 403, "非所有者不能删除作品");
+
+    res = await call(
+      "tools.delete",
+      { toolId: toolA },
+      {
+        idempotencyKey: "check-tool-delete-forbidden",
+        apiKey: apiKey(ownerB, defaultScopes),
+      }
+    );
+    fails(res, "FORBIDDEN", 403, "非所有者不能删除工具");
+
+    const createdToolVersionCount = await database
+      .collection("appAssistantToolVersion")
+      .countDocuments({ toolId: createdToolId });
+    const deleteToolKey = "check-tool-delete-1";
+    res = await call(
+      "tools.delete",
+      { toolId: createdToolId },
+      { idempotencyKey: deleteToolKey, autoConfirm: false }
+    );
+    fails(res, "CONFIRMATION_REQUIRED", 428, "tools.delete 需要确认");
+    const deleteToolConfirmation = res.body.error.details.confirmation;
+    assert(deleteToolConfirmation.summary.includes("删除工具"));
+    res = await call(
+      "tools.delete",
+      { toolId: createdToolId },
+      {
+        idempotencyKey: deleteToolKey,
+        confirmationToken: deleteToolConfirmation.token,
+        autoConfirm: false,
+      }
+    );
+    data = ok(res, "tools.delete");
+    assert.strictEqual(data.id, createdToolId);
+    assert.strictEqual(data.deleted, true);
+    const deletedToolDoc = await database
+      .collection("pptItem")
+      .findOne({ documentId: createdToolId });
+    assert.strictEqual(deletedToolDoc._delete, true);
+    assert(typeof deletedToolDoc.appAssistantDeletedAt === "string");
+    assert.strictEqual(
+      await database
+        .collection("appAssistantToolVersion")
+        .countDocuments({ toolId: createdToolId }),
+      createdToolVersionCount,
+      "删除工具不应物理删除既有版本记录"
+    );
+    res = await call("tools.get", { toolId: createdToolId });
+    fails(res, "NOT_FOUND", 404, "删除后 tools.get");
+    res = await call("tools.listVersions", { toolId: createdToolId });
+    fails(res, "NOT_FOUND", 404, "删除后 tools.listVersions");
+    res = await call("tools.getVersion", { versionId: toolV2 });
+    fails(res, "NOT_FOUND", 404, "删除后 tools.getVersion");
+    res = await call("tools.search", {
+      scope: "mine",
+      callableOnly: false,
+      query: "会议纪要",
+    });
+    data = ok(res, "tools.search after delete");
+    assert(
+      !data.items.some((item) => item.id === createdToolId),
+      "删除后的工具不应再出现在 tools.search"
+    );
+    res = await call("works.get", { workId: runToolV2.workId });
+    data = ok(res, "works.get after tool delete");
+    assert.strictEqual(data.work.source.toolId, createdToolId);
+    res = await call("works.list", { scope: "mine", toolId: createdToolId });
+    data = ok(res, "works.list after tool delete");
+    assert(
+      data.items.some((item) => item.id === runToolV2.workId),
+      "删除工具不应级联删除已生成的作品"
+    );
+    res = await call(
+      "works.revise",
+      {
+        workId: runToolV2.workId,
+        baseRevisionId: runToolV2.workRevisionId,
+        request: "源工具删除后尝试修改作品",
+      },
+      { idempotencyKey: "check-revise-after-tool-delete" }
+    );
+    fails(res, "NOT_EDITABLE", 422, "源工具删除后作品不可继续修改");
+    res = await call(
+      "tools.delete",
+      { toolId: createdToolId },
+      { idempotencyKey: deleteToolKey }
+    );
+    data = ok(res, "tools.delete replay");
+    assert.strictEqual(res.body.meta.replayed, true);
+    assert.strictEqual(data.deleted, true);
+    res = await call(
+      "tools.delete",
+      { toolId: createdToolId },
+      { idempotencyKey: "check-tool-delete-again" }
+    );
+    fails(res, "NOT_FOUND", 404, "重复删除已删除工具");
+
     res = await call("operations.get", { operationId: "op_unused" });
     fails(res, "NOT_IMPLEMENTED", 501, "尚未接入的 operations.get");
+
+    // ── tools.run 流式调试：确认后以 SSE 实时回传过程提示与推理增量 ──
+    const streamParams = {
+      toolId: toolA,
+      input: { context: "流式调试输入" },
+    };
+    res = await call("tools.run", streamParams, {
+      idempotencyKey: "check-run-stream-confirm",
+      autoConfirm: false,
+    });
+    fails(res, "CONFIRMATION_REQUIRED", 428, "流式调试也需要确认");
+    const streamToken =
+      res.body.error.details.confirmation.token;
+    const streamDeps = {
+      invokeGateway: async (input, onProgress) => {
+        if (typeof onProgress === "function") {
+          onProgress({ type: "prompt", text: "流式完整过程提示" });
+          onProgress({ type: "reasoning", text: "第一段", delta: "第一段" });
+          onProgress({
+            type: "reasoning",
+            text: "第一段第二段",
+            delta: "第二段",
+          });
+          onProgress({ type: "content", text: "流式", delta: "流式" });
+          onProgress({
+            type: "content",
+            text: "流式执行结果",
+            delta: "执行结果",
+          });
+        }
+        return {
+          recordId: new ObjectId().toHexString(),
+          text: "流式执行结果",
+          pointsCost: 7,
+          prompt: "流式完整过程提示",
+          reasoning: "第一段第二段",
+        };
+      },
+    };
+    const streamRes = makeStreamResponse();
+    await AppAssistant.handleAction(
+      request("tools.run", streamParams, {
+        idempotencyKey: "check-run-stream-1",
+        confirmationToken: streamToken,
+        headers: { "x-appassistant-stream": "1" },
+      }),
+      streamRes,
+      { database: dbName },
+      client,
+      streamDeps
+    );
+    assert(
+      String(streamRes.headers["content-type"] || "").includes(
+        "text/event-stream"
+      ),
+      "流式调试响应应声明 text/event-stream"
+    );
+    const streamEvents = streamRes.chunks
+      .join("")
+      .split("\n\n")
+      .map((block) => {
+        const line = block
+          .split("\n")
+          .find((item) => item.indexOf("data:") === 0);
+        if (!line) return null;
+        try {
+          return JSON.parse(line.slice(5).trim());
+        } catch (e) {
+          return null;
+        }
+      })
+      .filter(Boolean);
+    const streamPrompt = streamEvents.find((event) => event.type === "prompt");
+    const streamReasoning = streamEvents.filter(
+      (event) => event.type === "reasoning"
+    );
+    const streamContent = streamEvents.filter(
+      (event) => event.type === "content"
+    );
+    const streamResult = streamEvents.find((event) => event.type === "result");
+    assert(
+      streamPrompt && streamPrompt.text === "流式完整过程提示",
+      "流式调试应在结果前回传完整过程提示"
+    );
+    assert.strictEqual(streamReasoning.length, 2, "流式调试应逐段回传推理文本");
+    assert.strictEqual(streamReasoning[0].text, "第一段");
+    assert.strictEqual(streamReasoning[1].text, "第一段第二段");
+    assert.strictEqual(streamContent.length, 2, "流式调试应逐段回传执行结果");
+    assert.strictEqual(streamContent[0].text, "流式");
+    assert.strictEqual(streamContent[1].text, "流式执行结果");
+    assert(
+      streamResult && streamResult.ok === true && streamResult.data,
+      "流式调试最后应回传完整 Run 结果"
+    );
+    assert.strictEqual(streamResult.data.result, "流式执行结果");
+    assert.strictEqual(streamResult.data.reasoning, "第一段第二段");
+    assert.strictEqual(streamResult.data.prompt, "流式完整过程提示");
+    assert.strictEqual(streamRes.writableEnded, true, "流式调试应正常结束响应");
+
+    // ── publishTo: 将源当前版本发布（覆盖）到指定目标，旧版本仍保留 ──
+    gatewayOutputs.push(
+      JSON.stringify({
+        title: "发布（覆盖）源工具",
+        description: "用于验证发布（覆盖）到指定工具 ID 的工具。",
+        whenToUse: "当用户需要验证发布（覆盖）时使用。",
+        whenNotToUse: ["不需要发布（覆盖）时不要使用。"],
+        prompt: "你是发布（覆盖）源工具，请根据输入输出结果。",
+        examples: [
+          { title: "发布覆盖测试", input: { context: "测试发布（覆盖）" } },
+        ],
+      })
+    );
+    res = await call(
+      "tools.createDraft",
+      {
+        request: "创建一个用于验证发布（覆盖）到指定工具 ID 的工具。",
+        name: "发布（覆盖）源工具",
+      },
+      { idempotencyKey: "check-publish-to-source-create" }
+    );
+    const publishSource = ok(res, "tools.createDraft publishTo source");
+    const publishSourceToolId = publishSource.tool.id;
+    const publishSourceVersionId = publishSource.draftVersion.id;
+    res = await call("tools.get", { toolId: toolC });
+    const publishToolTargetBefore = ok(res, "tools.get publishTo target").tool;
+    const publishToToolParams = {
+      toolId: publishSourceToolId,
+      versionId: publishSourceVersionId,
+      targetToolId: toolC,
+      expectedTargetDraftVersionId: publishToolTargetBefore.draftVersionId,
+      expectedTargetPublishedVersionId:
+        publishToolTargetBefore.publishedVersionId,
+    };
+    const publishToToolKey = "check-tool-publish-to-1";
+    res = await call("tools.publishTo", publishToToolParams, {
+      idempotencyKey: publishToToolKey,
+      autoConfirm: false,
+    });
+    fails(res, "CONFIRMATION_REQUIRED", 428, "tools.publishTo 需要确认");
+    const publishToToolConfirmation =
+      res.body.error.details.confirmation;
+    assert(
+      publishToToolConfirmation.summary.includes("发布（覆盖）") &&
+        publishToToolConfirmation.summary.includes(toolC),
+      "tools.publishTo 确认文案应说明目标工具"
+    );
+    res = await call("tools.publishTo", publishToToolParams, {
+      idempotencyKey: publishToToolKey,
+      confirmationToken: publishToToolConfirmation.token,
+      autoConfirm: false,
+    });
+    const publishToToolTarget = ok(res, "tools.publishTo");
+    expectValid(
+      validators,
+      "Tool",
+      publishToToolTarget,
+      "tools.publishTo target tool"
+    );
+    assert.notStrictEqual(
+      publishToToolTarget.draftVersionId,
+      publishToolTargetBefore.draftVersionId,
+      "发布（覆盖）应为目标工具创建新版本"
+    );
+    assert.strictEqual(
+      publishToToolTarget.draftVersionId,
+      publishToToolTarget.publishedVersionId,
+      "发布（覆盖）后目标草稿与已发布指针应指向同一新版本"
+    );
+    assert.strictEqual(
+      publishToToolTarget.latestVersionNumber,
+      publishToolTargetBefore.latestVersionNumber + 1,
+      "发布（覆盖）应递增目标工具版本号"
+    );
+    assert.strictEqual(
+      publishToToolTarget.name,
+      publishSource.tool.name,
+      "发布（覆盖）应把目标工具展示名称更新为源工具当前版本"
+    );
+    assert.strictEqual(
+      publishToToolTarget.summary,
+      publishSource.tool.summary,
+      "发布（覆盖）应把目标工具简介更新为源工具当前版本"
+    );
+    assert.deepStrictEqual(publishToToolTarget.tags, publishSource.tool.tags);
+    assert.strictEqual(
+      publishToToolTarget.visibility,
+      publishToolTargetBefore.visibility,
+      "发布（覆盖）不应改变目标工具可见性"
+    );
+    res = await call("tools.listVersions", { toolId: toolC });
+    data = ok(res, "tools.listVersions after publishTo");
+    assert.strictEqual(data.items.length, 2, "目标旧版本应继续保留");
+    assert.strictEqual(data.items[0].id, publishToToolTarget.draftVersionId);
+    assert.strictEqual(data.items[0].versionNumber, 2);
+    res = await call("tools.getVersion", {
+      versionId: publishToToolTarget.draftVersionId,
+      includeImplementation: true,
+    });
+    const copiedVersion = ok(res, "tools.getVersion after publishTo");
+    res = await call("tools.getVersion", {
+      versionId: publishSourceVersionId,
+      includeImplementation: true,
+    });
+    const sourceVersion = ok(res, "tools.getVersion source for publishTo");
+    assert.deepStrictEqual(
+      copiedVersion.manifest,
+      sourceVersion.manifest,
+      "发布（覆盖）应复制源版本的能力清单"
+    );
+    assert.deepStrictEqual(
+      copiedVersion.implementation,
+      sourceVersion.implementation,
+      "发布（覆盖）应复制源版本的实现"
+    );
+    assert.strictEqual(copiedVersion.toolId, toolC);
+    assert.strictEqual(copiedVersion.validation.status, "passed");
+    res = await call("tools.get", { toolId: publishSourceToolId });
+    data = ok(res, "tools.get publishTo source after copy");
+    assert.strictEqual(data.tool.draftVersionId, publishSourceVersionId);
+    assert.strictEqual(
+      data.tool.publishedVersionId,
+      null,
+      "发布（覆盖）不应发布源工具本身"
+    );
+    res = await call("tools.publishTo", publishToToolParams, {
+      idempotencyKey: publishToToolKey,
+    });
+    data = ok(res, "tools.publishTo replay");
+    assert.strictEqual(res.body.meta.replayed, true);
+    assert.strictEqual(data.draftVersionId, publishToToolTarget.draftVersionId);
+    res = await call(
+      "tools.publishTo",
+      publishToToolParams,
+      { idempotencyKey: "check-tool-publish-to-stale" }
+    );
+    fails(res, "VERSION_CONFLICT", 409, "tools.publishTo 目标指针过期");
+    res = await call("tools.publishTo", publishToToolParams, {
+      idempotencyKey: "check-tool-publish-to-forbidden",
+      apiKey: apiKey(ownerB, defaultScopes),
+    });
+    fails(res, "FORBIDDEN", 403, "非所有者不能发布（覆盖）工具");
+    res = await call(
+      "tools.publishTo",
+      {
+        ...publishToToolParams,
+        targetToolId: "f".repeat(32),
+        expectedTargetDraftVersionId: null,
+        expectedTargetPublishedVersionId: null,
+      },
+      { idempotencyKey: "check-tool-publish-to-missing" }
+    );
+    fails(res, "NOT_FOUND", 404, "发布（覆盖）目标工具不存在");
+    res = await call(
+      "tools.publishTo",
+      {
+        toolId: publishSourceToolId,
+        versionId: publishSourceVersionId,
+        targetToolId: publishSourceToolId,
+        expectedTargetDraftVersionId: publishSourceVersionId,
+        expectedTargetPublishedVersionId: null,
+      },
+      { idempotencyKey: "check-tool-publish-to-self" }
+    );
+    fails(res, "INVALID_REQUEST", 400, "不能发布（覆盖）到源工具自身");
+
+    const gatewayCallsBeforeWorkPublishTo = gatewayCalls.length;
+    const publishToWorkParams = {
+      workId: run.workId,
+      revisionId: restored.revision.id,
+      // 工作台复制的是链接里的 dataId（当前修订 ID）；动作层需要能按它
+      // 找到所属 Work，并继续以 Work 的 currentRevisionId 做前置条件。
+      targetWorkId: forked.work.currentRevisionId,
+      expectedTargetRevisionId: forked.work.currentRevisionId,
+    };
+    const publishToWorkKey = "check-work-publish-to-1";
+    res = await call("works.publishTo", publishToWorkParams, {
+      idempotencyKey: publishToWorkKey,
+      autoConfirm: false,
+    });
+    fails(res, "CONFIRMATION_REQUIRED", 428, "works.publishTo 需要确认");
+    const publishToWorkConfirmation =
+      res.body.error.details.confirmation;
+    assert(
+      publishToWorkConfirmation.summary.includes("发布（覆盖）") &&
+        publishToWorkConfirmation.summary.includes(forked.work.id),
+      "works.publishTo 确认文案应说明目标作品"
+    );
+    res = await call("works.publishTo", publishToWorkParams, {
+      idempotencyKey: publishToWorkKey,
+      confirmationToken: publishToWorkConfirmation.token,
+      autoConfirm: false,
+    });
+    const publishToWorkResult = ok(res, "works.publishTo");
+    expectValid(
+      validators,
+      "Work",
+      publishToWorkResult.work,
+      "works.publishTo target work"
+    );
+    expectValid(
+      validators,
+      "WorkRevision",
+      publishToWorkResult.revision,
+      "works.publishTo revision"
+    );
+    assert.strictEqual(publishToWorkResult.work.id, forked.work.id);
+    assert.strictEqual(publishToWorkResult.work.revisionCount, 2);
+    assert.strictEqual(
+      publishToWorkResult.work.currentRevisionId,
+      publishToWorkResult.revision.id
+    );
+    assert.strictEqual(publishToWorkResult.revision.revisionNumber, 2);
+    assert.strictEqual(
+      publishToWorkResult.revision.parentRevisionId,
+      forked.work.currentRevisionId
+    );
+    assert.strictEqual(
+      publishToWorkResult.revision.origin,
+      "published",
+      "发布（覆盖）作品应产生 published 修订"
+    );
+    assert.strictEqual(
+      publishToWorkResult.revision.content.text,
+      restored.revision.content.text,
+      "发布（覆盖）应复制源作品的当前内容"
+    );
+    assert.strictEqual(
+      publishToWorkResult.work.title,
+      restored.work.title,
+      "发布（覆盖）应把目标作品标题更新为源当前版本"
+    );
+    assert.strictEqual(
+      publishToWorkResult.work.description,
+      restored.work.description,
+      "发布（覆盖）应把目标作品简介更新为源当前版本"
+    );
+    assert.strictEqual(
+      publishToWorkResult.work.visibility,
+      forked.work.visibility,
+      "发布（覆盖）不应改变目标作品可见性"
+    );
+    assert.deepStrictEqual(
+      publishToWorkResult.work.tags,
+      restored.work.tags,
+      "发布（覆盖）应把目标作品标签更新为源当前版本"
+    );
+    assert.strictEqual(
+      gatewayCalls.length,
+      gatewayCallsBeforeWorkPublishTo,
+      "works.publishTo 不调用模型"
+    );
+    res = await call("works.get", { workId: run.workId });
+    data = ok(res, "works.get source after publishTo");
+    assert.strictEqual(data.work.currentRevisionId, restored.revision.id);
+    assert.strictEqual(data.work.revisionCount, 3);
+    res = await call("works.get", { workId: forked.work.id });
+    data = ok(res, "works.get target current after publishTo");
+    assert.strictEqual(
+      data.work.currentRevisionId,
+      publishToWorkResult.revision.id,
+      "发布（覆盖）后读取目标作品应看到新修订"
+    );
+    assert.strictEqual(
+      data.revision.content.text,
+      restored.revision.content.text,
+      "发布（覆盖）后目标当前内容应等于源当前版本"
+    );
+    assert.strictEqual(data.work.title, restored.work.title);
+    assert.strictEqual(data.work.description, restored.work.description);
+    res = await call("works.list", {
+      scope: "mine",
+      toolId: toolA,
+      limit: 50,
+    });
+    data = ok(res, "works.list after publishTo");
+    const publishToWorkListed = data.items.find(
+      (item) => item.id === forked.work.id
+    );
+    assert(
+      publishToWorkListed &&
+        publishToWorkListed.currentRevisionId ===
+          publishToWorkResult.revision.id,
+      "作品列表应把发布（覆盖）后的新修订作为当前版本"
+    );
+    assert.strictEqual(
+      publishToWorkListed.description,
+      restored.work.description,
+      "作品列表的简介应显示源当前版本内容"
+    );
+    res = await call("works.listRevisions", { workId: forked.work.id });
+    data = ok(res, "works.listRevisions after publishTo");
+    assert.strictEqual(data.items.length, 2, "目标旧修订应继续保留");
+    assert.strictEqual(data.items[0].id, publishToWorkResult.revision.id);
+    res = await call("works.get", {
+      workId: forked.work.id,
+      revisionId: forked.work.currentRevisionId,
+    });
+    data = ok(res, "works.get old target revision after publishTo");
+    assert.strictEqual(
+      data.revision.content.text,
+      forked.revision.content.text
+    );
+    res = await call("works.publishTo", publishToWorkParams, {
+      idempotencyKey: publishToWorkKey,
+    });
+    data = ok(res, "works.publishTo replay");
+    assert.strictEqual(res.body.meta.replayed, true);
+    assert.strictEqual(
+      data.revision.id,
+      publishToWorkResult.revision.id
+    );
+    res = await call("works.publishTo", publishToWorkParams, {
+      idempotencyKey: "check-work-publish-to-stale",
+    });
+    fails(res, "REVISION_CONFLICT", 409, "works.publishTo 目标修订过期");
+    res = await call("works.publishTo", publishToWorkParams, {
+      idempotencyKey: "check-work-publish-to-forbidden",
+      apiKey: apiKey(ownerB, defaultScopes),
+    });
+    fails(res, "FORBIDDEN", 403, "非所有者不能发布（覆盖）作品");
+    res = await call(
+      "works.publishTo",
+      {
+        ...publishToWorkParams,
+        targetWorkId: run.workId,
+        expectedTargetRevisionId: restored.revision.id,
+      },
+      { idempotencyKey: "check-work-publish-to-self" }
+    );
+    fails(res, "INVALID_REQUEST", 400, "不能发布（覆盖）到源作品自身");
 
     console.log(
       JSON.stringify(
@@ -1177,6 +1961,7 @@ async function main() {
             toolsGetAndVersions: true,
             worksListAndGet: true,
             toolsRunAndRunsGet: true,
+            toolsRunStreaming: true,
             worksReviseAndVersions: true,
             idempotencyReplayConflict: true,
             confirmationTokens: true,
@@ -1186,6 +1971,10 @@ async function main() {
             toolVersioning: true,
             legacyBaselineMigration: true,
             worksForkAndRestore: true,
+            worksDelete: true,
+            toolsDelete: true,
+            toolsPublishTo: true,
+            worksPublishTo: true,
             scopeCompatibility: true,
             schemaValidation: true,
           },
